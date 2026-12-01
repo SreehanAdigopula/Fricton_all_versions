@@ -2769,7 +2769,7 @@ async function checkYoutubeSource(source) {
     }).catch(() => { throw new Error("YouTube checking is unavailable. Try again later."); });
     const result = await response.json().catch(() => null);
     if (result?.code === "not_configured") {
-        throw new Error("Custom YouTube checking is unavailable because this server has no YouTube Data API key. Use a curated YouTube pick in Music Choices for now.");
+        throw new Error("Custom YouTube checks are temporarily unavailable. We’re working to restore them. Try a curated YouTube pick in Music Choices.");
     }
     if (!response.ok || !result?.ok) {
         throw new Error(typeof result?.message === "string"
