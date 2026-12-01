@@ -16,12 +16,12 @@
             <div class="hero-copy">
                 <p class="scribble-label">Friction Desk Notes</p>
                 <h1>Privacy &amp; Prototype Use</h1>
-                <p class="hero-subtitle">How this browser-based study prototype saves data and contacts other services. Updated October 7, 2026.</p>
+                <p class="hero-subtitle">How this browser-based study prototype saves data and contacts other services. Updated November 30, 2026.</p>
             </div>
             <aside class="hero-note wobble-md rotate-right">
                 <span class="tape tape-top"></span>
                 <p class="mini-label">In Short</p>
-                <p class="note-copy">Study progress saves in this browser. The page also contacts the outside services listed below, and people using the same browser profile can see saved data.</p>
+                <p class="note-copy">Your study progress stays in this browser profile for this site. The services described below receive information when Friction loads their content or when you use their features.</p>
             </aside>
         </section>
 
@@ -29,9 +29,13 @@
             <article class="board-card wobble-lg rotate-left">
                 <p class="scribble-label">What Friction Saves</p>
                 <ul class="policy-list">
-                    <li><strong>In this browser:</strong> Friction saves session and timer state, completion and failure history, distraction and break counts, adaptive notes, pet progress, themes and settings, selected media links, parked thoughts, task information, motivation goals, generated motivation text, and a generated search link.</li>
-                    <li><strong>Earlier planning data:</strong> If you used the separate System Builder during testing, its goals, plans, and check-ins may also remain in this browser.</li>
-                    <li><strong>No account or sync:</strong> The current focus app does not have a login, app database, or cross-device sync. It does not send saved study progress to an app backend.</li>
+                    <li><strong>Timer and notifications.</strong> Floating Focus shares the timer across Friction views. The panel’s position stays on the current page. If you allow browser notifications, Friction can show a generic time-up alert on your device.</li>
+                    <li><strong>In this browser:</strong> Friction saves session and timer state, completion and failure history, distraction and break counts, adaptive notes, pet progress, themes and settings, selected media links, parked thoughts, and task information.</li>
+                    <li><strong>Previous Sessions.</strong> Kept sessions store their type, outcome, end time, planned duration, and counts in this browser. Kept System sessions also store the plan, action, and checklist result when applicable. Deleted reviews keep their timestamp, type, and deleted status. An early end is recorded only if you choose to add it to Previous Sessions. That entry stores the timestamp, session type, and Ended early status.</li>
+                    <li><strong>Thought Parking Lot:</strong> Section names, saved items, and task completion stay in this browser. Dismiss removes individual items, Clear empties the chosen section, and Delete Section removes a custom section and its items.</li>
+                    <li><strong>Linked to-dos.</strong> Kept To-Do sessions retain the task text and result in Previous Sessions. If you activate a system from a to-do, Friction saves the link in this browser so a completed plan can check off its source task. Removing the task leaves kept history and any activated plan available.</li>
+                    <li><strong>System Builder.</strong> Activated plans, checklists, check-ins, and dated status changes stay in this browser. A draft stays open when you switch app tabs and needs to be activated to save as a plan. Checking the final core action records completion. Reopening keeps earlier status changes and sessions.</li>
+                    <li><strong>Storage scope.</strong> Friction uses local browser storage. Progress is specific to the site address and browser profile, with no Friction account or cross-device sync. The playlist checker receives the media ID and type only.</li>
                 </ul>
             </article>
 
@@ -39,8 +43,15 @@
                 <p class="scribble-label">Access, Deletion &amp; Loss</p>
                 <ul class="policy-list">
                     <li><strong>Shared browser:</strong> Anyone with access to the same unlocked browser profile can read or change saved Friction data. Friction does not encrypt its local storage or protect it with a password. Avoid entering sensitive information.</li>
-                    <li><strong>Delete:</strong> Settings → Reset Local Data requires the exact word CLEAR, then removes the focus app and earlier System Builder records from this browser. It does not clear unrelated browser data or data held by other services.</li>
-                    <li><strong>Data loss:</strong> Clearing site data, using a private or temporary tab, changing browsers or devices, or blocked storage can erase or prevent saved progress. There is no backup, export, or recovery feature.</li>
+                    <li><strong>Reset Week:</strong> Confirming with RESET clears weekly Focus counters, ends an open session, and restores the pet’s highest saved level and growth progress. Lifetime stats, Previous Sessions, and systems stay in this browser. The app stores a pet growth checkpoint when a level is lost.</li>
+                    <li><strong>Delete System:</strong> Deleting a system removes the plan, its check-ins, and its status history from this browser. Kept Focus history still shows the name and action recorded when the session ran.</li>
+                    <li><strong>Delete:</strong> Settings → Reset Local Data requires the exact word CLEAR, then removes the focus app and System Builder records from this browser. It does not clear unrelated browser data or data held by other services.</li>
+                    <li><strong>Data loss.</strong> Clearing site data, using a private or temporary tab, changing the site address, or blocked storage can erase or prevent saved progress. Browser storage holds the only copy of your study progress.</li>
+                </ul>
+                <p class="scribble-label policy-subheading">Prototype Use</p>
+                <ul class="policy-list">
+                    <li>Friction is a student prototype. Timers, media, and saved progress can fail or change, and it does not promise better grades or productivity.</li>
+                    <li>Use <a href="app-rules.html">App Rules</a> for feature instructions. Send questions about these policies through the <a href="https://docs.google.com/forms/d/e/1FAIpQLSf4PdK-JP6FYF6TwuzfrzJkB_G1odhQgsdREWBqOr_Fbipi5A/viewform" target="_blank" rel="noopener noreferrer">feedback form</a>.</li>
                 </ul>
             </article>
 
@@ -48,18 +59,19 @@
                 <p class="scribble-label">Requests to Other Services</p>
                 <ul class="policy-list">
                     <li><strong>Site and fonts:</strong> Opening Friction requests pages and files from its Vercel host and font files from Google Fonts. Those providers can receive ordinary request information such as your IP address.</li>
-                    <li><strong>Clock:</strong> Friction requests the current time from WorldTimeAPI's IP endpoint. That service receives the request and can see your IP address. The app uses your device clock if it fails.</li>
-                    <li><strong>Study media:</strong> The built-in YouTube player can load when Friction opens, even before you play it. Selecting a custom YouTube or Spotify playlist loads that provider's embed. The provider receives the media identifier and ordinary browser request information; playback and sign-in depend on that provider.</li>
-                    <li><strong>Custom links:</strong> Only HTTPS YouTube playlist pages and Spotify playlists are accepted. Regular videos, auto-generated YouTube mixes, Spotify tracks, and other websites are not accepted as custom links.</li>
-                    <li><strong>Motivation search:</strong> If the motivation feature is available and you choose to open its visual ideas link, Friction puts your goal text in a Google Images search URL. Opening it sends that search to Google. Generating motivation text within Friction does not itself run that search.</li>
+                    <li><strong>Feedback:</strong> The footer opens an optional Google Form. Google receives the response you submit and handles it under its own privacy policy. Friction does not attach your saved sessions, thoughts, or pet progress.</li>
+                    <li><strong>Clock.</strong> Friction requests the displayed clock time from WorldTimeAPI's IP endpoint. The service receives the request and can see your IP address. The displayed clock falls back to your device clock. The session countdown uses your device clock.</li>
+                    <li><strong>YouTube checks:</strong> When you save or open a custom YouTube link outside the curated picks, Friction sends its video or playlist ID to its own endpoint. The endpoint requests public status and Music category information from the YouTube Data API. Google receives the IDs and server request information. Saved thoughts, goals, and progress stay out of these checks.</li>
                 </ul>
             </article>
 
             <article class="board-card wobble-lg rotate-left">
-                <p class="scribble-label">Prototype Use</p>
+                <p class="scribble-label">Study Media and Third-Party Playback</p>
                 <ul class="policy-list">
-                    <li>Friction is a student prototype. Timers, media, and saved progress can fail or change, and it does not promise better grades or productivity.</li>
-                    <li>Use <a href="app-rules.html">App Rules</a> to understand how the features behave. Those rules are not Terms of Use.</li>
+                    <li><strong>Spotify playback:</strong> When a saved Spotify playlist is selected, Friction loads Spotify’s official player. Spotify receives the playlist ID and standard browser request information, and may use cookies or ask you to sign in. Spotify controls availability and playback. Friction stores the playlist link in this browser and does not collect Spotify credentials or verify who owns the playlist.</li>
+                    <li><strong>Custom YouTube links.</strong> When the checker is configured, approved public Music-category videos and playlists open on YouTube. Playlists can contain up to 100 public Music-category videos. Curated YouTube links still work when the checker is unavailable. YouTube controls playback and handles visits under its own policies.</li>
+                    <li><strong>YouTube picks and rights:</strong> Focus Environment includes selected links to third-party YouTube uploads. The original videos and recordings belong to their respective rights holders. Follow the links for uploader credit and playback on YouTube.</li>
+                    <li><strong>Generated study sounds:</strong> Friction’s Nature, Noise, and Handpan presets use browser audio. The separate YouTube picks play on YouTube.</li>
                 </ul>
             </article>
         </section>

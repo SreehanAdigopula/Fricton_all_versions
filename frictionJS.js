@@ -1,5 +1,12 @@
-const STORAGE_KEY = "friction-v1-state";
-const SYSTEM_BUILDER_STORAGE_KEY = "friction-system-builder-v1";
+import { petArtwork, petStage, PET_EVOLUTION_GOALS, PET_STRESS_DISTRACTIONS, PET_STRESS_FAILURES } from "./pet-art.js";
+import { curatedYouTubePlayback, parseStudyLink } from "./study-media.js";
+import { createFocusMini } from "./focus-mini.js";
+import {
+    APP_KEY as STORAGE_KEY, SYSTEM_KEY as SYSTEM_BUILDER_STORAGE_KEY, applyFinishedTodoSystems,
+    finishSystemIfReady, getSystemChecklist, getSystemStatus, isCreditId, isTodoId, readCreditReceipts,
+    readSystemStatusHistory, readTodoTasks
+} from "./system-progress.js";
+
 const CONFIG = {
     defaultSessionMinutes: 30,
     minimumSessionMinutes: 10,
@@ -10,31 +17,31 @@ const CONFIG = {
     cleanStreakRewardMinutes: 5,
     cleanStreakRewardSessions: 2,
     adaptiveStepMinutes: 5,
-    adaptiveMaxMinutes: 60,
+    adaptiveMaxMinutes: 50,
     adaptiveRecentEventLimit: 12,
     petRewardSessionStep: 5,
     petRewardMaxAverageDistractions: 1,
-    petSadDistractionThreshold: 9,
-    petSadFailureThreshold: 4,
+    petSadDistractionThreshold: PET_STRESS_DISTRACTIONS,
+    petSadFailureThreshold: PET_STRESS_FAILURES,
     environmentOptions: ["nature", "noise", "handpan", "custom"],
     builtInEnvironmentTracks: {
         nature: [
-            { id: "nature-1", label: "Rain River Waterfall", url: "https://youtu.be/nE_XAauwu1I" },
-            { id: "nature-2", label: "Bamboo Water Fountain", url: "https://youtu.be/aJaZc4E8Y4U" },
-            { id: "nature-3", label: "Large Waterfall", url: "https://youtu.be/Qo3OM5sPUPM" },
-            { id: "nature-4", label: "Rain On Window", url: "https://youtu.be/mPZkdNFkNps" },
-            { id: "nature-5", label: "Windy Weather", url: "https://youtu.be/akpLkQd8WnE" },
-            { id: "nature-6", label: "Frogs At Night", url: "https://youtu.be/WmdmTPMOVlM" },
-            { id: "nature-7", label: "Tawny Owls At Night", url: "https://youtu.be/cwOsAwwudTc" }
+            { id: "nature-1", label: "River", generator: "river" },
+            { id: "nature-2", label: "Forest", generator: "forest" },
+            { id: "nature-3", label: "Ocean", generator: "ocean" },
+            { id: "nature-4", label: "Waterfall", generator: "waterfall" },
+            { id: "nature-5", label: "Forest Rain", generator: "forest-rain" },
+            { id: "nature-6", label: "Mountain Wind", generator: "mountain-wind" },
+            { id: "nature-7", label: "Dawn Birdsong", generator: "birdsong" }
         ],
         noise: [
-            { id: "noise-1", label: "White Noise", url: "https://youtu.be/nMfPqeZjc2c" },
-            { id: "noise-2", label: "Brown Noise", url: "https://youtu.be/0GDfOAuUvQ0" },
-            { id: "noise-3", label: "Pink Noise", url: "https://youtu.be/bIjlfqPDTjY" }
+            { id: "noise-1", label: "Fan Noise", generator: "fan-noise" },
+            { id: "noise-2", label: "Brown Noise", generator: "brown-noise" },
+            { id: "noise-3", label: "Rain Noise", generator: "rain-noise" }
         ],
         handpan: [
-            { id: "handpan-1", label: "Golden Light of Peace", url: "https://youtu.be/UmeLehbflo0?list=RDUmeLehbflo0" },
-            { id: "handpan-2", label: "Calming Meditation", url: "https://youtu.be/uwEaQk5VeS4?list=RDuwEaQk5VeS4" }
+            { id: "handpan-1", label: "Handpan Dawn", generator: "handpan-dawn" },
+            { id: "handpan-2", label: "Handpan Echo", generator: "handpan-echo" }
         ]
     },
     petAppearances: {
@@ -60,6 +67,7 @@ const defaultState = {
         motionBackground: false,
         soundMode: "off",
         showHints: true,
+        askSystemForTasks: true,
         petAppearance: "dragon"
     },
     focusEnvironment: {
@@ -70,15 +78,17 @@ const defaultState = {
         customLink: "",
         customMediaType: "playlist"
     },
-    motivation: {
-        goal: "",
-        mood: "stuck",
-        lastSpeech: "",
-        lastSearchUrl: "",
-        songPlaying: false
-    },
     parkingLot: [],
+    parkingSections: [],
+    todoTasks: [],
+    sessionHistory: [],
+    sessionBaseline: null,
+    sessionOpenedAt: null,
+    cleanSessionCount: 0,
+    cleanSessionDays: [],
     systemTask: "",
+    sessionSystem: null,
+    sessionTodo: null,
     sessionDuration: CONFIG.defaultSessionMinutes,
     failStreak: 0,
     successStreak: 0,
@@ -92,6 +102,9 @@ const defaultState = {
     totalFailedSessions: 0,
     totalDistractionCount: 0,
     totalBreakCount: 0,
+    petStressed: false,
+    petGrowthCheckpoint: null,
+    petGrowthCredit: 0,
     petStressDistractions: 0,
     petStressFailures: 0,
     adaptiveProfile: {
@@ -104,12 +117,17 @@ const defaultState = {
     petLevel: 1,
     nextPetRewardThreshold: CONFIG.petRewardSessionStep,
     cleanStreakBonusSessionsLeft: 0,
+    cleanStreakBonusMinutes: 0,
     resumeEnvironmentAfterBreak: false,
     timeLeft: CONFIG.defaultSessionMinutes * 60,
     sessionState: "idle",
     timerStartedAt: null,
     timerEndsAt: null
 };
+
+const sessionBaselineFields = [
+    "sessionDuration", "successStreak", "totalDistractionCount", "totalBreakCount"
+];
 
 const elements = {
     appTabs: Array.from(document.querySelectorAll("[data-tab]")),
@@ -120,29 +138,24 @@ const elements = {
     focusHomeBtn: document.getElementById("focusHomeBtn"),
     startBtn: document.getElementById("startBtn"),
     clearSystemTaskBtn: document.getElementById("clearSystemTaskBtn"),
+    focusSystemAction: document.getElementById("focusSystemAction"),
+    focusSessionType: document.getElementById("focusSessionType"),
     resetWeekBtn: document.getElementById("resetWeekBtn"),
+    resetWeekDialog: document.getElementById("resetWeekDialog"),
+    resetWeekForm: document.getElementById("resetWeekForm"),
+    resetWeekInput: document.getElementById("resetWeekInput"),
+    cancelResetWeekBtn: document.getElementById("cancelResetWeekBtn"),
+    confirmResetWeekBtn: document.getElementById("confirmResetWeekBtn"),
     completeBtn: document.getElementById("completeBtn"),
     distractedBtn: document.getElementById("distractedBtn"),
     breakBtn: document.getElementById("breakBtn"),
     failBtn: document.getElementById("failBtn"),
-    motivationBtn: document.getElementById("motivationBtn"),
+    focusSystemBuilderBtn: document.getElementById("focusSystemBuilderBtn"),
     sessionControls: document.getElementById("sessionControls"),
-    motivationBoostPanel: document.getElementById("motivationBoostPanel"),
     parkingLotInput: document.getElementById("parkingLotInput"),
     parkThoughtBtn: document.getElementById("parkThoughtBtn"),
     clearParkingLotBtn: document.getElementById("clearParkingLotBtn"),
     parkingLotList: document.getElementById("parkingLotList"),
-    motivationGoalInput: document.getElementById("motivationGoalInput"),
-    motivationMoodSelect: document.getElementById("motivationMoodSelect"),
-    generateMotivationBtn: document.getElementById("generateMotivationBtn"),
-    speakMotivationBtn: document.getElementById("speakMotivationBtn"),
-    playMotivationSongBtn: document.getElementById("playMotivationSongBtn"),
-    stopMotivationSongBtn: document.getElementById("stopMotivationSongBtn"),
-    motivationPetArt: document.getElementById("motivationPetArt"),
-    motivationSpeaker: document.getElementById("motivationSpeaker"),
-    motivationTitle: document.getElementById("motivationTitle"),
-    motivationSpeech: document.getElementById("motivationSpeech"),
-    motivationOnlineLink: document.getElementById("motivationOnlineLink"),
     sessionInfo: document.getElementById("sessionInfo"),
     sessionStatus: document.getElementById("sessionStatus"),
     timerDisplay: document.getElementById("timerDisplay"),
@@ -163,16 +176,12 @@ const elements = {
     handpanTrackList: document.getElementById("handpanTrackList"),
     focusMediaStage: document.getElementById("focusMediaStage"),
     focusMediaFrame: document.getElementById("focusMediaFrame"),
-    focusMediaEmpty: document.getElementById("focusMediaEmpty"),
-    focusMediaFallback: document.getElementById("focusMediaFallback"),
-    openFocusSourceBtn: document.getElementById("openFocusSourceBtn"),
-    focusGeneratedVisual: document.getElementById("focusGeneratedVisual"),
-    focusGeneratedChip: document.getElementById("focusGeneratedChip"),
-    focusGeneratedTitle: document.getElementById("focusGeneratedTitle"),
     focusGeneratedCaption: document.getElementById("focusGeneratedCaption"),
     focusMediaTitle: document.getElementById("focusMediaTitle"),
     focusMediaCaption: document.getElementById("focusMediaCaption"),
     focusMediaType: document.getElementById("focusMediaType"),
+    openYoutubePlaylistBtn: document.getElementById("openYoutubePlaylistBtn"),
+    openSpotifyPlaylistBtn: document.getElementById("openSpotifyPlaylistBtn"),
     environmentPlayBtn: document.getElementById("environmentPlayBtn"),
     environmentPauseBtn: document.getElementById("environmentPauseBtn"),
     environmentVolume: document.getElementById("environmentVolume"),
@@ -231,11 +240,10 @@ let timer = null;
 let audioContext = null;
 let activeSoundNodes = [];
 let environmentSoundNodes = [];
-let motivationSongNodes = [];
-let motivationSongTimer = null;
-let motivationStepIndex = 0;
 let lastFocusEmbedUrl = "";
-let focusEmbedFailed = false;
+let mediaSaveRequestId = 0;
+let mediaInputEdited = false;
+let resumeLocalAudioAfterBreak = false;
 let activeGeneratedTrackId = "";
 let sketchFlowContext = null;
 let sketchFlowFrame = null;
@@ -255,7 +263,152 @@ let dotFieldPalette = {
 let serverTimeOffsetMs = 0;
 let clockTimer = null;
 
-initializeApp();
+const isFocusPage = Boolean(elements.appShell);
+const review = document.createElement("dialog");
+review.className = "session-review";
+review.setAttribute("aria-labelledby", "sessionReviewTitle");
+review.innerHTML = `
+    <form method="dialog">
+        <h2 id="sessionReviewTitle">Review this session</h2>
+        <p data-review-summary></p>
+        <p data-review-effect></p>
+        <p data-review-delete>Deleting excludes the session from progress. Previous Sessions keeps its date and session type.</p>
+        <div class="session-review-actions">
+            <button value="keep" autofocus>Keep Session</button>
+            <button value="delete">Delete Session</button>
+            <button value="end-early" hidden disabled>End Without Progress</button>
+            <button value="save-early" hidden disabled>Add to Previous Sessions</button>
+            <button value="cancel">Cancel</button>
+        </div>
+    </form>`;
+document.body.append(review);
+const todoPrompt = document.createElement("dialog");
+todoPrompt.className = "session-review";
+todoPrompt.setAttribute("aria-labelledby", "todoPromptTitle");
+todoPrompt.innerHTML = `<form method="dialog">
+    <h2 id="todoPromptTitle">Build a system for this task?</h2>
+    <p data-todo-prompt-text></p>
+    <p>System Builder opens a draft. Activate it when you’re ready, then complete the plan to mark this to-do done.</p>
+    <div class="session-review-actions">
+        <button value="build">Yes, Build a System</button>
+        <button value="skip" autofocus>Keep as To-Do</button>
+    </div>
+</form>`;
+document.body.append(todoPrompt);
+let promptedTodoId;
+todoPrompt.addEventListener("close", () => {
+    if (todoPrompt.returnValue === "build" && promptedTodoId) openTodoSystem(promptedTodoId);
+    promptedTodoId = null;
+});
+const completionPopup = document.createElement("aside");
+completionPopup.className = "session-success";
+completionPopup.hidden = true;
+completionPopup.innerHTML = `
+    <strong data-success-title></strong>
+    <p data-success-detail></p>
+    <div class="session-success-actions">
+        <a data-success-review hidden>Review System</a>
+        <button type="button" data-success-dismiss>Dismiss</button>
+    </div>`;
+const completionAnnouncement = document.createElement("div");
+completionAnnouncement.className = "session-success-announcement";
+completionAnnouncement.setAttribute("aria-live", "polite");
+completionAnnouncement.setAttribute("aria-atomic", "true");
+document.body.append(completionPopup, completionAnnouncement);
+completionPopup.querySelector("[data-success-dismiss]").addEventListener("click", dismissCompletion);
+window.addEventListener("pagehide", dismissCompletion);
+window.addEventListener("hashchange", dismissCompletion);
+let reviewSession;
+let selectedParkingSection = "thoughts";
+review.addEventListener("close", resolveReviewedSession);
+const miniFocus = createFocusMini({
+    timer: elements.timerDisplay,
+    openFocus: () => {
+        if (!isFocusPage) {
+            window.location.assign("friction_html.html#focus-session");
+            return;
+        }
+        setActiveTab("focus");
+        elements.startBtn.closest(".timer-board").scrollIntoView({ block: "center" });
+        elements.timerDisplay.focus({ preventScroll: true });
+    },
+    actions: { complete: () => reviewOutcome("completed"), distract: markDistracted, break: takeBreak, fail: () => reviewOutcome("failed") }
+});
+
+window.addEventListener("storage", event => {
+    if (event.storageArea === window.localStorage && (event.key === STORAGE_KEY || event.key === null)) {
+        if (event.newValue === null) {
+            dismissCompletion();
+            if (reviewSession?.endedEarlyAt) review.close("cancel");
+        }
+        refreshSharedSession({ cleared: event.newValue === null });
+    }
+    if (event.key === SYSTEM_BUILDER_STORAGE_KEY && isFocusPage && selectedParkingSection === "tasks") renderParkingLot();
+});
+window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+        refreshSharedSession();
+        retrySystemCredit();
+    }
+});
+
+if (isFocusPage) {
+    if (location.hash === "#focus-session") state.activeTab = "focus";
+    else if (isSystemsHash(location.hash)) state.activeTab = "systems";
+    initializeApp();
+    if (location.hash === "#focus-session") elements.timerDisplay.scrollIntoView({ block: "center" });
+    window.addEventListener("hashchange", () => {
+        if (isSystemsHash(location.hash)) setActiveTab("systems");
+        else if (location.hash === "#focus-session") openFocusSession();
+    });
+} else {
+    resumeRunningSessionIfNeeded();
+    render();
+}
+retrySystemCredit();
+if (canUseStorage) withSessionLock(() => saveFinishedTodoSystems(readBuilderSystems()));
+
+function retrySystemCredit() {
+    if (!state.sessionHistory.some(entry => entry.systemCredit === "pending")) return;
+    withSessionLock(() => {
+        if (!canUseStorage) return;
+        state.sessionHistory = loadState().sessionHistory;
+        syncSystemSessionCredit();
+    });
+}
+
+function refreshSharedSession({ cleared = false } = {}) {
+    if (!canUseStorage) return;
+    const previous = state;
+    state = loadState();
+    if (isFocusPage) {
+        if (cleared) {
+            cancelPendingMediaSave();
+            mediaInputEdited = false;
+            elements.customMediaInput.value = "";
+            setCustomMediaFeedback("");
+        }
+        state.activeTab = previous.activeTab;
+        const sameSource = !cleared
+            && previous.focusEnvironment.selected === state.focusEnvironment.selected
+            && previous.focusEnvironment.selectedTrackId === state.focusEnvironment.selectedTrackId;
+        const sameSession = previous.sessionOpenedAt === state.sessionOpenedAt;
+        if (!sameSource || !sameSession) {
+            resumeLocalAudioAfterBreak = false;
+        } else if (previous.sessionState === "running" && state.sessionState === "paused") {
+            resumeLocalAudioAfterBreak = previous.focusEnvironment.isPlaying;
+        }
+        const resumedHere = previous.sessionState === "paused" && state.sessionState === "running"
+            && resumeLocalAudioAfterBreak;
+        state.focusEnvironment.isPlaying = sameSource && state.sessionState !== "paused"
+            && (previous.focusEnvironment.isPlaying || resumedHere);
+        if (state.sessionState !== "paused") resumeLocalAudioAfterBreak = false;
+        syncFocusEnvironment();
+    }
+    stopTimer();
+    resumeRunningSessionIfNeeded();
+    render();
+}
 
 async function initializeApp() {
     initializeSketchBackground();
@@ -279,11 +432,18 @@ function bindEvents() {
     elements.appTabs.forEach((tabButton) => {
         tabButton.addEventListener("click", () => setActiveTab(tabButton.dataset.tab));
     });
+    elements.focusSystemBuilderBtn.addEventListener("click", () => {
+        setActiveTab("systems");
+        const panel = document.getElementById("panel-systems");
+        panel.scrollIntoView({ block: "start" });
+        panel.focus({ preventScroll: true });
+    });
     elements.natureTrackList.addEventListener("change", handleTrackSelection);
     elements.noiseTrackList.addEventListener("change", handleTrackSelection);
     elements.handpanTrackList.addEventListener("change", handleTrackSelection);
-    elements.focusMediaFrame.addEventListener("load", handleFocusMediaFrameLoad);
     elements.customMediaInput.addEventListener("input", () => {
+        mediaInputEdited = true;
+        cancelPendingMediaSave();
         setCustomMediaFeedback("");
     });
 
@@ -292,14 +452,25 @@ function bindEvents() {
         startSession();
     });
     elements.heroPetBtn.addEventListener("click", () => setActiveTab("pet"));
+    document.getElementById("petFocusBtn").addEventListener("click", () => {
+        setActiveTab("focus");
+        elements.timerDisplay.scrollIntoView({ block: "center" });
+        elements.timerDisplay.focus({ preventScroll: true });
+    });
+    document.getElementById("petHistoryBtn").addEventListener("click", () => {
+        setActiveTab("sessions");
+        const title = document.getElementById("historyTitle");
+        title.scrollIntoView({ block: "start" });
+        title.focus({ preventScroll: true });
+    });
     elements.homeFocusBtn.addEventListener("click", () => setActiveTab("focus"));
     elements.focusHomeBtn.addEventListener("click", () => setActiveTab("home"));
     elements.startBtn.addEventListener("click", startSession);
     elements.clearSystemTaskBtn.addEventListener("click", clearSystemTask);
-    elements.completeBtn.addEventListener("click", completeSession);
+    elements.completeBtn.addEventListener("click", () => reviewOutcome("completed"));
     elements.distractedBtn.addEventListener("click", markDistracted);
     elements.breakBtn.addEventListener("click", takeBreak);
-    elements.failBtn.addEventListener("click", failSession);
+    elements.failBtn.addEventListener("click", () => reviewOutcome("failed"));
     elements.parkThoughtBtn.addEventListener("click", parkThought);
     elements.parkingLotInput.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
@@ -309,24 +480,35 @@ function bindEvents() {
     });
     elements.clearParkingLotBtn.addEventListener("click", clearParkingLot);
     elements.parkingLotList.addEventListener("click", handleParkingLotAction);
-    elements.motivationGoalInput.addEventListener("input", (event) => {
-        state.motivation.goal = event.target.value;
-        state.motivation.lastSpeech = "";
-        renderMotivation();
-        elements.motivationOnlineLink.href = buildMotivationSearchUrl(getMotivationGoal(), state.motivation.mood);
-        persistState();
-        scheduleLocalSave();
-    });
-    elements.motivationMoodSelect.addEventListener("change", (event) => {
-        state.motivation.mood = normalizeMotivationMood(event.target.value);
+    document.getElementById("askSystemForTasks").addEventListener("change", ({ target }) => {
+        state.settings.askSystemForTasks = target.checked;
         saveAndRender();
     });
-    elements.generateMotivationBtn.addEventListener("click", () => generateMotivation());
-    elements.speakMotivationBtn.addEventListener("click", speakMotivation);
-    elements.playMotivationSongBtn.addEventListener("click", playMotivationSong);
-    elements.stopMotivationSongBtn.addEventListener("click", () => stopMotivationSong());
-    elements.openFocusSourceBtn.addEventListener("click", openFocusSource);
-    elements.resetWeekBtn.addEventListener("click", resetWeek);
+    document.getElementById("sessionHistoryFilter").addEventListener("change", renderSessionHistory);
+    document.getElementById("sessionTypeFilter").addEventListener("change", renderSessionHistory);
+    document.getElementById("parkingSection").addEventListener("change", ({ target }) => {
+        selectedParkingSection = target.value;
+        renderParkingLot();
+    });
+    document.getElementById("newParkingSection").addEventListener("click", () => {
+        const form = document.getElementById("parkingSectionForm");
+        form.hidden = !form.hidden;
+        if (!form.hidden) document.getElementById("parkingSectionName").focus();
+    });
+    document.getElementById("parkingSectionForm").addEventListener("submit", createParkingSection);
+    document.getElementById("parkingSectionName").addEventListener("input", ({ target }) => target.setCustomValidity(""));
+    document.getElementById("deleteParkingSection").addEventListener("click", deleteParkingSection);
+    elements.resetWeekBtn.addEventListener("click", () => {
+        clearWeeklyResetConfirmation();
+        elements.resetWeekDialog.showModal();
+        elements.resetWeekInput.focus();
+    });
+    elements.resetWeekInput.addEventListener("input", () => {
+        elements.confirmResetWeekBtn.disabled = elements.resetWeekInput.value !== "RESET";
+    });
+    elements.cancelResetWeekBtn.addEventListener("click", () => elements.resetWeekDialog.close());
+    elements.resetWeekDialog.addEventListener("close", clearWeeklyResetConfirmation);
+    elements.resetWeekForm.addEventListener("submit", resetWeek);
     elements.themeSelect.addEventListener("change", (event) => updateTheme(event.target.value));
     elements.paperTintInput.addEventListener("input", (event) => updatePaperTint(event.target.value));
     elements.shapeSelect.addEventListener("change", (event) => updateBackgroundShape(event.target.value));
@@ -337,12 +519,14 @@ function bindEvents() {
     elements.environmentPlayBtn.addEventListener("click", playEnvironment);
     elements.environmentPauseBtn.addEventListener("click", pauseEnvironment);
     elements.environmentVolume.addEventListener("input", (event) => updateEnvironmentVolume(event.target.value));
-    elements.showMediaBtn.addEventListener("click", () => {
-        syncFocusEnvironment(true);
-        render();
-    });
+    elements.showMediaBtn.addEventListener("click", () => { syncFocusEnvironment(true); render(); });
     elements.saveCustomLinkBtn.addEventListener("click", saveCustomMediaLink);
     elements.openCustomLinkBtn.addEventListener("click", openCustomMediaLink);
+    elements.openYoutubePlaylistBtn.addEventListener("click", openCustomMediaLink);
+    elements.openSpotifyPlaylistBtn.addEventListener("click", openCustomMediaLink);
+    document.querySelectorAll(".youtube-pick-list a").forEach(link => {
+        link.addEventListener("click", stopStudyAudioForYouTube);
+    });
     elements.removeCustomLinkBtn.addEventListener("click", removeCustomMediaLink);
     elements.signOutBtn.addEventListener("click", signOutUser);
     elements.resetDataInput.addEventListener("input", updateResetDataConfirmation);
@@ -352,44 +536,74 @@ function bindEvents() {
 }
 
 function setActiveTab(tabName) {
-    state.activeTab = ["home", "focus", "pet", "settings"].includes(tabName) ? tabName : "home";
+    if (tabName !== state.activeTab) dismissCompletion();
+    state.activeTab = normalizeTab(tabName);
+    if (state.activeTab === "systems" && !isSystemsHash(location.hash)) {
+        history.replaceState(null, "", "#systems");
+    } else if ((state.activeTab !== "systems" && isSystemsHash(location.hash))
+        || (state.activeTab !== "focus" && location.hash === "#focus-session")) {
+        history.replaceState(null, "", location.pathname + location.search);
+    }
     saveAndRender();
+}
+
+function isSystemsHash(hash) {
+    return /^#(?:systems|motivation|review-\d{1,20}|task-[a-f\d-]{36}|task-legacy-\d{1,2})$/.test(hash);
+}
+
+export function openFocusSession() {
+    setActiveTab("focus");
+    elements.timerDisplay.scrollIntoView({ block: "center" });
+    elements.timerDisplay.focus({ preventScroll: true });
 }
 
 function loadState() {
     if (!canUseStorage) {
-        return { ...defaultState };
+        return structuredClone(defaultState);
     }
 
     try {
         const saved = window.localStorage.getItem(STORAGE_KEY);
         if (!saved) {
-            return { ...defaultState };
+            return structuredClone(defaultState);
         }
 
-        const sanitizedState = sanitizeState(JSON.parse(saved));
-        const sanitizedSnapshot = JSON.stringify(sanitizedState);
-        if (sanitizedSnapshot !== saved) {
-            window.localStorage.setItem(STORAGE_KEY, sanitizedSnapshot);
-        }
-        return sanitizedState;
+        const parsed = JSON.parse(saved);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+            ? sanitizeState(parsed) : structuredClone(defaultState);
     } catch (error) {
         console.warn("Unable to load saved Friction state.", error);
-        return { ...defaultState };
+        return structuredClone(defaultState);
     }
 }
 
 function sanitizeState(savedState) {
+    const snapshot = { ...savedState };
+    delete snapshot.motivation;
+    delete snapshot.taskParking;
+    delete snapshot.completedParkingTasks;
+    const timerStartedAt = validTimestamp(savedState.timerStartedAt);
+    const timerEndsAt = validTimestamp(savedState.timerEndsAt);
     return {
         ...defaultState,
-        ...savedState,
+        ...snapshot,
         activeTab: normalizeTab(savedState.activeTab),
         settings: sanitizeSettings(savedState.settings),
         focusEnvironment: sanitizeFocusEnvironment(savedState.focusEnvironment),
-        motivation: sanitizeMotivation(savedState.motivation),
         parkingLot: sanitizeParkingLot(savedState.parkingLot),
+        todoTasks: readTodoTasks(savedState),
+        parkingSections: sanitizeParkingSections(savedState.parkingSections),
+        sessionHistory: sanitizeSessionHistory(savedState.sessionHistory),
+        sessionBaseline: sanitizeSessionBaseline(savedState.sessionBaseline),
+        sessionOpenedAt: validTimestamp(savedState.sessionOpenedAt),
+        cleanSessionCount: toPositiveNumber(savedState.cleanSessionCount, 0),
+        cleanSessionDays: sanitizeCleanDays(savedState.cleanSessionDays),
+        petGrowthCredit: toPositiveNumber(savedState.petGrowthCredit, 0),
+        petGrowthCheckpoint: sanitizePetGrowthCheckpoint(savedState.petGrowthCheckpoint),
         systemTask: typeof savedState.systemTask === "string" ? savedState.systemTask.slice(0, 240) : "",
-        sessionDuration: toPositiveNumber(savedState.sessionDuration, CONFIG.defaultSessionMinutes),
+        sessionSystem: savedState.sessionState === "idle" ? null : sanitizeSessionSystem(savedState.sessionSystem),
+        sessionTodo: savedState.sessionState === "idle" ? null : sanitizeSessionTodo(savedState.sessionTodo),
+        sessionDuration: clampSessionMinutes(toPositiveNumber(savedState.sessionDuration, CONFIG.defaultSessionMinutes)),
         failStreak: toPositiveNumber(savedState.failStreak, 0),
         successStreak: toPositiveNumber(savedState.successStreak, 0),
         currentDistractionCount: toPositiveNumber(savedState.currentDistractionCount, 0),
@@ -407,26 +621,72 @@ function sanitizeState(savedState) {
         totalFailedSessions: toPositiveNumber(savedState.totalFailedSessions, 0),
         totalDistractionCount: toPositiveNumber(savedState.totalDistractionCount, savedState.weeklyDistractionTotal || 0),
         totalBreakCount: toPositiveNumber(savedState.totalBreakCount, 0),
-        petStressDistractions: toPositiveNumber(savedState.petStressDistractions, Math.min(savedState.totalDistractionCount || 0, CONFIG.petSadDistractionThreshold)),
-        petStressFailures: toPositiveNumber(savedState.petStressFailures, Math.min(savedState.totalFailedSessions || 0, CONFIG.petSadFailureThreshold)),
+        ...sanitizePetProgress(savedState),
         adaptiveProfile: sanitizeAdaptiveProfile(savedState.adaptiveProfile),
-        petLevel: Math.max(1, toPositiveNumber(savedState.petLevel, 1)),
         nextPetRewardThreshold: Math.max(CONFIG.petRewardSessionStep, toPositiveNumber(savedState.nextPetRewardThreshold, CONFIG.petRewardSessionStep)),
         cleanStreakBonusSessionsLeft: toPositiveNumber(savedState.cleanStreakBonusSessionsLeft, 0),
+        cleanStreakBonusMinutes: savedState.cleanStreakBonusSessionsLeft > 0
+            ? Math.min(CONFIG.cleanStreakRewardMinutes, toPositiveNumber(savedState.cleanStreakBonusMinutes, CONFIG.cleanStreakRewardMinutes))
+            : 0,
         resumeEnvironmentAfterBreak: normalizeSessionState(savedState.sessionState) === "paused"
             && savedState.resumeEnvironmentAfterBreak === true,
-        timeLeft: toPositiveNumber(savedState.timeLeft, CONFIG.defaultSessionMinutes * 60),
-        sessionState: normalizeSessionState(savedState.sessionState),
-        timerStartedAt: savedState.timerStartedAt || null,
-        timerEndsAt: savedState.timerEndsAt || null
+        timeLeft: Math.min(CONFIG.adaptiveMaxMinutes * 60,
+            Math.floor(toPositiveNumber(savedState.timeLeft, CONFIG.defaultSessionMinutes * 60))),
+        sessionState: savedState.sessionState === "running" && !validTimestamp(savedState.timerEndsAt)
+            ? "awaiting-result" : normalizeSessionState(savedState.sessionState),
+        timerStartedAt,
+        timerEndsAt: timerStartedAt && timerEndsAt
+            ? Math.min(timerEndsAt, timerStartedAt + CONFIG.adaptiveMaxMinutes * 60_000) : timerEndsAt
+    };
+}
+
+function sanitizeCleanDays(days) {
+    return Array.isArray(days)
+        ? [...new Set(days.filter(day => typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)))].slice(0, 10) : [];
+}
+
+function sanitizePetGrowthCheckpoint(checkpoint) {
+    if (!Number.isInteger(checkpoint?.level) || checkpoint.level < 1 || checkpoint.level > 5) return null;
+    return {
+        level: checkpoint.level,
+        cleanCount: toPositiveNumber(checkpoint.cleanCount, 0),
+        cleanDays: sanitizeCleanDays(checkpoint.cleanDays),
+        completions: toPositiveNumber(checkpoint.completions, 0),
+        target: Math.max(CONFIG.petRewardSessionStep, toPositiveNumber(checkpoint.target, CONFIG.petRewardSessionStep))
+    };
+}
+
+function sanitizePetProgress(saved) {
+    const legacy = typeof saved.petStressed !== "boolean";
+    let level = Math.max(1, Math.min(5, Math.floor(toPositiveNumber(saved.petLevel, 1))));
+    let distractions = toPositiveNumber(saved.petStressDistractions, 0);
+    let failures = toPositiveNumber(saved.petStressFailures, 0);
+
+    if (legacy && level >= 3) {
+        // Older versions used the milestones to determine the displayed form.
+        level = 3 + PET_EVOLUTION_GOALS.filter(goal =>
+            saved.cleanSessionCount >= goal.sessions
+            && sanitizeCleanDays(saved.cleanSessionDays).length >= goal.days
+        ).length;
+    }
+    if (legacy && normalizeSessionState(saved.sessionState) !== "idle") {
+        distractions = toPositiveNumber(saved.sessionBaseline?.petStressDistractions,
+            Math.max(0, distractions - toPositiveNumber(saved.currentDistractionCount, 0)));
+    }
+    const atLimit = distractions >= CONFIG.petSadDistractionThreshold || failures >= CONFIG.petSadFailureThreshold;
+    return {
+        petLevel: level,
+        petStressed: level <= 3 && (legacy ? atLimit : saved.petStressed),
+        petStressDistractions: legacy && atLimit ? 0 : distractions,
+        petStressFailures: legacy && atLimit ? 0 : failures
     };
 }
 
 function normalizeTab(value) {
-    return ["home", "focus", "pet", "settings"].includes(value) ? value : "home";
+    return ["home", "focus", "systems", "pet", "sessions", "settings"].includes(value) ? value : "home";
 }
 
-function sanitizeParkingLot(savedParkingLot) {
+function sanitizeParkingLot(savedParkingLot, limit = 5) {
     if (!Array.isArray(savedParkingLot)) {
         return [];
     }
@@ -435,7 +695,7 @@ function sanitizeParkingLot(savedParkingLot) {
         .filter((thought) => typeof thought === "string")
         .map((thought) => thought.trim().slice(0, 160))
         .filter(Boolean)
-        .slice(0, 5);
+        .slice(0, limit);
 }
 
 function sanitizeSettings(savedSettings = {}) {
@@ -450,6 +710,7 @@ function sanitizeSettings(savedSettings = {}) {
         motionBackground: savedSettings.motionBackground === true,
         soundMode: "off",
         showHints: savedSettings.showHints !== false,
+        askSystemForTasks: savedSettings.askSystemForTasks !== false,
         petAppearance: Object.hasOwn(CONFIG.petAppearances, savedSettings.petAppearance)
             ? savedSettings.petAppearance
             : "dragon"
@@ -469,29 +730,11 @@ function sanitizeFocusEnvironment(savedEnvironment = {}) {
     return {
         selected,
         selectedTrackId: validTrackId,
-        isPlaying: Boolean(savedEnvironment.isPlaying),
+        isPlaying: false,
         volume: Math.min(100, Math.max(0, toPositiveNumber(savedEnvironment.volume, 55))),
         customLink: safeCustomLink,
-        customMediaType: ["playlist", "spotify"].includes(savedEnvironment.customMediaType)
-            ? savedEnvironment.customMediaType
-            : "playlist"
+        customMediaType: parseStudyLink(safeCustomLink)?.provider === "spotify" ? "spotify" : parseStudyLink(safeCustomLink)?.type || "playlist"
     };
-}
-
-function sanitizeMotivation(savedMotivation = {}) {
-    return {
-        goal: typeof savedMotivation.goal === "string" ? savedMotivation.goal.slice(0, 220) : "",
-        mood: normalizeMotivationMood(savedMotivation.mood),
-        lastSpeech: typeof savedMotivation.lastSpeech === "string" ? savedMotivation.lastSpeech.slice(0, 900) : "",
-        lastSearchUrl: typeof savedMotivation.lastSearchUrl === "string" ? savedMotivation.lastSearchUrl : "",
-        songPlaying: false
-    };
-}
-
-function normalizeMotivationMood(value) {
-    return ["stuck", "tired", "overwhelmed", "avoidant", "deadline", "reset"].includes(value)
-        ? value
-        : "stuck";
 }
 
 function sanitizeAdaptiveProfile(savedProfile = {}) {
@@ -530,6 +773,10 @@ function isTrackIdValidForEnvironment(environmentKey, trackId) {
     return (CONFIG.builtInEnvironmentTracks[environmentKey] || []).some((track) => track.id === trackId);
 }
 
+function validTimestamp(value) {
+    return Number.isFinite(value) && value > 0 && value <= 8.64e15 ? value : null;
+}
+
 function normalizeSessionState(value) {
     return ["idle", "running", "paused", "awaiting-result"].includes(value) ? value : "idle";
 }
@@ -548,40 +795,76 @@ function clampSessionMinutes(value) {
 
 function persistState() {
     if (!canUseStorage) {
-        return;
+        return false;
     }
 
     try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        return true;
     } catch (error) {
         canUseStorage = false;
         showStorageWarning();
         console.warn("Unable to save Friction state.", error);
+        return false;
     }
 }
 
+function withSessionLock(change) {
+    return navigator.locks
+        ? navigator.locks.request(SYSTEM_BUILDER_STORAGE_KEY, change) : Promise.resolve(change());
+}
+
 function startSession() {
-    if (state.sessionState === "running") {
-        updateOutput("A session is already running.");
+    return withSessionLock(() => {
+        if (canUseStorage && loadState().sessionState !== "idle") refreshSharedSession();
+        beginSession();
+    });
+}
+
+export function startSystemSession(getSelection) {
+    return withSessionLock(() => {
+        if (!canUseStorage) return "storage";
+        if (isFocusPage) refreshSharedSession();
+        else state = loadState();
+        if (state.sessionState !== "idle") return "busy";
+        const selection = sanitizeSessionSystem(getSelection());
+        if (!selection) return "unavailable";
+        return beginSession(selection) ? "started" : "storage";
+    });
+}
+
+function beginSession(system = null, task = null) {
+    if (state.sessionState !== "idle") {
+        updateOutput("Finish the current session before starting another.");
         render();
-        return;
+        return false;
     }
 
+    dismissCompletion();
     state.activeTab = "focus";
+    state.sessionSystem = system;
+    state.sessionTodo = task;
+    state.systemTask = "";
     state.currentDistractionCount = 0;
     state.currentBreakCount = 0;
     state.timeLeft = state.sessionDuration * 60;
     state.sessionState = "running";
     state.resumeEnvironmentAfterBreak = false;
     state.timerStartedAt = Date.now();
+    state.sessionOpenedAt = state.timerStartedAt;
+    state.sessionBaseline = captureSessionBaseline(state);
     state.timerEndsAt = state.timerStartedAt + (state.timeLeft * 1000);
 
-    startTimer();
-    if ("Notification" in window && Notification.permission === "default") {
-        Notification.requestPermission();
+    if (!persistState() && system) {
+        resetActiveSession();
+        render();
+        return false;
     }
+    startTimer();
+    if ("Notification" in window && Notification.permission === "default") requestTimerNotificationPermission();
     updateOutput(`Session started. ${state.adaptiveProfile.lastTip}`);
-    saveAndRender();
+    render();
+    return true;
 }
 
 function startTimer() {
@@ -596,17 +879,21 @@ function startTimer() {
         state.timeLeft = Math.max(0, Math.ceil((state.timerEndsAt - Date.now()) / 1000));
 
         if (state.timeLeft === 0) {
+            // Other open pages can resolve or reset the same session.
+            const stored = canUseStorage ? loadState() : state;
+            if (stored.sessionState !== "running" || stored.timerEndsAt !== state.timerEndsAt) {
+                refreshSharedSession();
+                return;
+            }
             stopTimer();
             state.sessionState = "awaiting-result";
             updateOutput("Time is up. Mark how the session went.");
-            sendTimerNotification();
             saveAndRender();
+            sendTimerNotification();
             return;
         }
 
-        persistState();
         renderTimer();
-        renderStatusBits();
     }, 1000);
 }
 
@@ -636,6 +923,235 @@ function resumeRunningSessionIfNeeded() {
     startTimer();
 }
 
+function captureSessionBaseline(source) {
+    return Object.fromEntries([
+        ...sessionBaselineFields.map(key => [key, source[key]]),
+        ["adaptiveProfile", structuredClone(source.adaptiveProfile)]
+    ]);
+}
+
+function sanitizeSessionBaseline(source) {
+    if (!source || typeof source !== "object" || !sessionBaselineFields.every(key => Number.isFinite(source[key]) && source[key] >= 0)) return null;
+    return {
+        ...captureSessionBaseline(source),
+        sessionDuration: clampSessionMinutes(source.sessionDuration),
+        adaptiveProfile: sanitizeAdaptiveProfile(source.adaptiveProfile || {})
+    };
+}
+
+function sessionType(system, task) {
+    return system ? "system" : task ? "todo" : "focus";
+}
+
+function sessionTypeLabel(type) {
+    return { system: "System session", todo: "To-Do session", focus: "Focus session" }[type];
+}
+
+function sanitizeSessionHistory(history) {
+    if (!Array.isArray(history)) return [];
+    return history.flatMap(entry => {
+        if (!entry || !validTimestamp(entry.endedAt) || !["completed", "failed", "deleted", "ended-early"].includes(entry.result)) return [];
+        if (entry.result === "ended-early") return [{ endedAt: entry.endedAt, result: entry.result, type: "focus" }];
+        const row = { endedAt: entry.endedAt, result: entry.result, type: ["system", "todo"].includes(entry.type) ? entry.type : "focus" };
+        if (entry.result !== "deleted") {
+            // History may include sessions run before the cap dropped from 60 to 50 minutes.
+            row.minutes = Math.min(60, Math.max(CONFIG.minimumSessionMinutes, Math.round(toPositiveNumber(entry.minutes, CONFIG.defaultSessionMinutes))));
+            row.distractions = toPositiveNumber(entry.distractions, 0);
+            row.breaks = toPositiveNumber(entry.breaks, 0);
+            const system = sanitizeSessionSystem(entry.system);
+            if (row.type === "todo") {
+                const task = sanitizeSessionTodo(entry.task);
+                if (task) row.task = task;
+                if (entry.result === "completed" && ["credited", "unavailable"].includes(entry.taskCredit)) row.taskCredit = entry.taskCredit;
+            }
+            if (row.type === "system" && system) {
+                row.system = system;
+                if (entry.result === "completed" && ["pending", "credited", "unavailable"].includes(entry.systemCredit)) {
+                    row.systemCredit = entry.systemCredit;
+                    if (entry.systemCredit === "pending") {
+                        row.creditId = isCreditId(entry.creditId) ? entry.creditId : `legacy-${entry.endedAt}`;
+                    }
+                    if (entry.systemCredit === "credited" && entry.systemFinished === true) row.systemFinished = true;
+                }
+            }
+        }
+        return [row];
+    });
+}
+
+function sanitizeSessionTodo(value) {
+    if (!isTodoId(value?.id) || typeof value.text !== "string" || !value.text.trim()) return null;
+    return { id: value.id, text: value.text.trim().slice(0, 160) };
+}
+
+function sanitizeSessionSystem(value) {
+    if (!value || typeof value.id !== "string" || !/^\d{1,20}$/.test(value.id)
+        || typeof value.name !== "string" || !value.name.trim()
+        || typeof value.action !== "string" || !value.action.trim()) return null;
+    return {
+        id: value.id, name: value.name.slice(0, 500), action: value.action.slice(0, 500), core: value.core === true,
+        ...(value.cycle === 0 || validTimestamp(value.cycle) ? { cycle: value.cycle } : {})
+    };
+}
+
+function reviewOutcome(outcome) {
+    if (!canResolveSession() || review.open) return;
+    const early = outcome === "completed" && !state.sessionSystem && !state.sessionTodo
+        && ((state.sessionState === "running" && state.timerEndsAt > Date.now())
+            || (state.sessionState === "paused" && state.timeLeft > 0));
+    reviewSession = {
+        outcome,
+        early,
+        openedAt: state.sessionOpenedAt || state.timerStartedAt,
+        distractions: state.currentDistractionCount,
+        breaks: state.currentBreakCount
+    };
+    const { distractions, breaks } = reviewSession;
+    review.querySelector("#sessionReviewTitle").textContent = early ? "End this session early?" : "Review this session";
+    review.querySelector("[data-review-summary]").textContent = early
+        ? "Regular Focus sessions need the full timer to earn progress."
+        : `${outcome === "completed" ? "Completed" : "Failed"} · ${distractions} distraction${distractions === 1 ? "" : "s"} · ${breaks} break${breaks === 1 ? "" : "s"}`;
+    review.querySelector("[data-review-effect]").textContent = early
+        ? "Ending now resets the timer and restores your earlier stats. You can choose whether to save a history entry next."
+        : state.sessionTodo && outcome === "completed"
+        ? "Keeping this completed session also marks its To-Do task done."
+        : state.sessionSystem?.core && outcome === "completed"
+            ? "Keeping this completed session also checks off its core action in System Builder."
+        : "Keep this session to include it in your Focus stats and pet progress.";
+    review.querySelector("[data-review-delete]").hidden = early;
+    showReviewActions(early ? ["end-early"] : ["keep", "delete"], early ? "Continue Focusing" : "Cancel");
+}
+
+function showReviewActions(choices, cancelLabel) {
+    for (const button of review.querySelectorAll("button:not([value=cancel])")) {
+        button.hidden = button.disabled = !choices.includes(button.value);
+    }
+    const cancel = review.querySelector("[value=cancel]");
+    cancel.textContent = cancelLabel;
+    review.returnValue = "cancel";
+    review.showModal();
+    if (!choices.includes("keep")) cancel.focus();
+}
+
+function reviewEarlyHistory() {
+    reviewSession = { endedEarlyAt: Date.now() };
+    review.querySelector("#sessionReviewTitle").textContent = "Add this to Previous Sessions?";
+    review.querySelector("[data-review-summary]").textContent = "The timer has reset.";
+    review.querySelector("[data-review-effect]").textContent = "You can save an Ended early entry for reference. Either choice leaves stats, streaks, and pet progress as they were before the session.";
+    showReviewActions(["save-early"], "Don’t Save");
+}
+
+function resolveReviewedSession() {
+    const pending = reviewSession;
+    const decision = review.returnValue;
+    reviewSession = null;
+    if (!pending) return;
+    if (pending.endedEarlyAt) {
+        if (decision === "save-early") return withSessionLock(() => saveEarlyHistory(pending.endedEarlyAt));
+        return;
+    }
+    if (!(pending.early ? decision === "end-early" : ["keep", "delete"].includes(decision))) return;
+    return withSessionLock(() => commitReviewedSession(pending, decision));
+}
+
+function saveEarlyHistory(endedAt) {
+    if (canUseStorage) {
+        // A reset in another tab clears both the history and any outstanding choice.
+        if (localStorage.getItem(STORAGE_KEY) === null) return;
+        refreshSharedSession();
+    }
+    state.sessionHistory.unshift({ endedAt, result: "ended-early", type: "focus" });
+    state.sessionHistory.sort((first, second) => second.endedAt - first.endedAt);
+    updateOutput("Added to Previous Sessions as Ended early.");
+    saveAndRender();
+}
+
+function commitReviewedSession(pending, decision) {
+    if (canUseStorage) {
+        const saved = loadState();
+        if (saved.sessionState === "idle" || (saved.sessionOpenedAt || saved.timerStartedAt) !== pending.openedAt
+            || saved.currentDistractionCount !== pending.distractions || saved.currentBreakCount !== pending.breaks) {
+            refreshSharedSession();
+            return;
+        }
+        state.sessionHistory = saved.sessionHistory;
+        state.todoTasks = saved.todoTasks;
+    }
+    if (decision === "end-early") {
+        restoreUnkeptSessionStats();
+        resetActiveSession();
+        updateOutput("Session ended early. The timer is ready to start again.");
+        saveAndRender();
+        reviewEarlyHistory();
+    } else if (decision === "delete") {
+        const type = sessionType(state.sessionSystem, state.sessionTodo);
+        restoreUnkeptSessionStats();
+        resetActiveSession();
+        state.sessionHistory.unshift({ endedAt: Date.now(), result: "deleted", type });
+        updateOutput("Session deleted. It was excluded from progress.");
+        saveAndRender();
+    } else if (pending.outcome === "completed") {
+        completeSession();
+    } else {
+        failSession();
+    }
+}
+
+function renderSessionHistory() {
+    if (state.activeTab !== "sessions") return;
+    const filter = document.getElementById("sessionHistoryFilter").value;
+    const type = document.getElementById("sessionTypeFilter").value;
+    const entries = state.sessionHistory.filter(entry =>
+        (filter === "all" || entry.result === filter) && (type === "all" || entry.type === type));
+    const list = document.getElementById("sessionHistoryList");
+    const rows = document.createDocumentFragment();
+    for (const entry of entries) {
+        const row = document.createElement("li");
+        const status = document.createElement("strong");
+        const time = document.createElement("time");
+        row.dataset.disposition = entry.result;
+        const label = { completed: "Completed", failed: "Failed", deleted: "Deleted", "ended-early": "Ended early" }[entry.result];
+        status.textContent = `${label} · ${sessionTypeLabel(entry.type)}`;
+        const endedAt = new Date(entry.endedAt);
+        time.dateTime = endedAt.toISOString();
+        time.textContent = endedAt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+        row.append(status, time);
+        if (entry.result === "completed" || entry.result === "failed") {
+            const summary = document.createElement("span");
+            summary.textContent = `${entry.minutes} min planned · ${entry.distractions} distractions · ${entry.breaks} breaks`;
+            row.append(summary);
+            if (entry.task) {
+                const task = document.createElement("span");
+                const credit = { credited: "Task marked done", unavailable: "Task no longer available" }[entry.taskCredit];
+                task.textContent = credit ? `${entry.task.text} · ${credit}` : entry.task.text;
+                row.append(task);
+            }
+            if (entry.system) {
+                const action = document.createElement("span");
+                action.textContent = `${entry.system.name} · ${entry.system.action}`;
+                row.append(action);
+                const credit = {
+                    credited: entry.systemFinished ? "Core action completed · System completed" : "Core action completed",
+                    pending: "Checklist update pending",
+                    unavailable: "Core action no longer available"
+                }[entry.systemCredit];
+                if (credit) {
+                    const note = document.createElement("span");
+                    note.textContent = credit;
+                    row.append(note);
+                }
+            }
+        }
+        rows.append(row);
+    }
+    list.replaceChildren(rows);
+    const empty = document.getElementById("sessionHistoryEmpty");
+    empty.hidden = entries.length > 0;
+    empty.textContent = filter === "all" && type === "all"
+        ? "Sessions appear here after you choose Keep or Delete."
+        : "No sessions match this filter.";
+}
+
 function completeSession() {
     if (!canResolveSession()) {
         return;
@@ -654,22 +1170,28 @@ function completeSession() {
     applyBonusCountdown();
 
     if (isCleanSession) {
-        recoverPetStress();
+        state.cleanSessionCount += 1;
+        const now = new Date();
+        const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        if (state.cleanSessionDays.length < 10 && !state.cleanSessionDays.includes(day)) state.cleanSessionDays.push(day);
     } else {
         sessionMessage = "Session completed, but it was not clean enough for a clean-win streak.";
     }
 
     const earnedCleanReward = isCleanSession
         && state.successStreak === CONFIG.cleanStreakRewardThreshold
-        && state.cleanStreakBonusSessionsLeft <= 0;
+        && state.cleanStreakBonusSessionsLeft <= 0
+        && state.sessionDuration < CONFIG.adaptiveMaxMinutes;
 
     if (earnedCleanReward) {
         state.cleanStreakBonusSessionsLeft = CONFIG.cleanStreakRewardSessions;
-        state.sessionDuration = clampSessionMinutes(state.sessionDuration + CONFIG.cleanStreakRewardMinutes);
+        const nextDuration = clampSessionMinutes(state.sessionDuration + CONFIG.cleanStreakRewardMinutes);
+        state.cleanStreakBonusMinutes = nextDuration - state.sessionDuration;
+        state.sessionDuration = nextDuration;
         sessionMessage = "Three clean sessions in a row. Your next sessions just got longer.";
     }
 
-    const petMessage = checkWeeklyReward();
+    const petMessage = applyPetSessionOutcome(sessionSnapshot, isCleanSession);
     recordAdaptiveEvent("completed");
     const adaptiveMessage = applyAdaptiveSessionPlan({
         allowIncrease: !earnedCleanReward && !wasBonusSession,
@@ -678,8 +1200,12 @@ function completeSession() {
             && sessionSnapshot.breaks < CONFIG.breakLimit
     });
     updateOutput(`${petMessage || sessionMessage} ${adaptiveMessage}`);
-    recordLocalSession(sessionSnapshot);
-    saveAndRender();
+    const entry = recordLocalSession(sessionSnapshot);
+    const temporary = !canUseStorage;
+    const saved = persistState();
+    const checklist = saved ? syncSystemSessionCredit(entry) : null;
+    render();
+    if (saved || temporary) showSessionCompletion(entry, checklist, temporary);
 }
 
 function markDistracted() {
@@ -691,7 +1217,6 @@ function markDistracted() {
 
     state.currentDistractionCount += 1;
     state.totalDistractionCount += 1;
-    state.petStressDistractions += 1;
     recordAdaptiveEvent("distraction");
     updateAdaptiveProfile();
 
@@ -752,19 +1277,10 @@ function takeBreak() {
 
 function pauseEnvironmentForBreak() {
     const descriptor = getCurrentEnvironmentDescriptor();
-    state.resumeEnvironmentAfterBreak = state.focusEnvironment.isPlaying && descriptor.canPause;
-
-    if (descriptor.provider === "spotify" && descriptor.embedUrl !== "about:blank") {
-        state.focusEnvironment.isPlaying = false;
-        elements.focusMediaFrame.src = descriptor.embedUrl;
-        lastFocusEmbedUrl = descriptor.embedUrl;
-        return;
-    }
-
+    state.resumeEnvironmentAfterBreak = state.focusEnvironment.isPlaying && descriptor.isGenerated === true;
+    resumeLocalAudioAfterBreak = state.resumeEnvironmentAfterBreak;
     state.focusEnvironment.isPlaying = false;
-    if (descriptor.canPause) {
-        requestEmbeddedPause();
-    }
+    syncFocusEnvironment();
 }
 
 function resumeSessionFromBreak() {
@@ -772,13 +1288,14 @@ function resumeSessionFromBreak() {
     state.timerStartedAt = Date.now();
     state.timerEndsAt = state.timerStartedAt + (state.timeLeft * 1000);
 
-    const shouldResumeEnvironment = state.resumeEnvironmentAfterBreak;
+    const shouldResumeEnvironment = state.resumeEnvironmentAfterBreak || resumeLocalAudioAfterBreak;
     state.resumeEnvironmentAfterBreak = false;
+    resumeLocalAudioAfterBreak = false;
     if (shouldResumeEnvironment) {
         state.focusEnvironment.isPlaying = true;
-        requestEmbeddedPlay();
     }
 
+    syncFocusEnvironment();
     startTimer();
     updateOutput(shouldResumeEnvironment
         ? "Focus session resumed. Your study audio is resuming too."
@@ -794,7 +1311,6 @@ function failSession() {
     const sessionSnapshot = getSessionSnapshot("failed");
     finalizeSessionBase();
     state.totalFailedSessions += 1;
-    state.petStressFailures += 1;
     state.failStreak += 1;
     state.successStreak = 0;
 
@@ -808,7 +1324,8 @@ function failSession() {
     applyBonusCountdown();
     recordAdaptiveEvent("failed");
     const adaptiveMessage = applyAdaptiveSessionPlan({ allowIncrease: false, allowDecrease: false });
-    updateOutput(`${sessionMessage} ${adaptiveMessage}`);
+    const petMessage = applyPetSessionOutcome(sessionSnapshot, false);
+    updateOutput(`${petMessage || sessionMessage} ${adaptiveMessage}`);
     recordLocalSession(sessionSnapshot);
     saveAndRender();
 }
@@ -824,10 +1341,29 @@ function canResolveSession() {
 }
 
 function finalizeSessionBase() {
-    stopTimer();
     state.weeklySessionCount += 1;
     state.weeklyDistractionTotal += state.currentDistractionCount;
     state.weeklyBreakTotal += state.currentBreakCount;
+    resetActiveSession();
+}
+
+function restoreUnkeptSessionStats() {
+    if (state.sessionBaseline) {
+        Object.assign(state, state.sessionBaseline);
+    } else {
+        state.totalDistractionCount = Math.max(0, state.totalDistractionCount - state.currentDistractionCount);
+        state.totalBreakCount = Math.max(0, state.totalBreakCount - state.currentBreakCount);
+        updateAdaptiveProfile();
+    }
+}
+
+function resetActiveSession() {
+    stopTimer();
+    resumeLocalAudioAfterBreak = false;
+    state.sessionBaseline = null;
+    state.sessionOpenedAt = null;
+    state.sessionSystem = null;
+    state.sessionTodo = null;
     state.sessionState = "idle";
     state.resumeEnvironmentAfterBreak = false;
     state.timerStartedAt = null;
@@ -835,6 +1371,7 @@ function finalizeSessionBase() {
     state.currentDistractionCount = 0;
     state.currentBreakCount = 0;
     state.timeLeft = state.sessionDuration * 60;
+    syncFocusEnvironment();
 }
 
 function applyBonusCountdown() {
@@ -847,55 +1384,115 @@ function applyBonusCountdown() {
     if (state.cleanStreakBonusSessionsLeft === 0) {
         state.sessionDuration = Math.max(
             CONFIG.minimumSessionMinutes,
-            state.sessionDuration - CONFIG.cleanStreakRewardMinutes
+            state.sessionDuration - state.cleanStreakBonusMinutes
         );
+        state.cleanStreakBonusMinutes = 0;
     }
 }
 
-function recoverPetStress() {
-    state.petStressDistractions = Math.max(0, state.petStressDistractions - CONFIG.distractionLimit);
-    state.petStressFailures = Math.max(0, state.petStressFailures - 1);
+function applyPetSessionOutcome({ result, distractions }, clean) {
+    if (clean) {
+        if (state.petStressed) {
+            state.petStressed = false;
+            state.petStressDistractions = 0;
+            state.petStressFailures = 0;
+            return "Your pet recovered its normal form.";
+        }
+        state.petStressDistractions = Math.max(0, state.petStressDistractions - CONFIG.distractionLimit);
+        state.petStressFailures = Math.max(0, state.petStressFailures - 1);
+    } else {
+        state.petStressDistractions += distractions;
+        if (result === "failed") state.petStressFailures += 1;
+        if (state.petStressDistractions >= CONFIG.petSadDistractionThreshold
+            || state.petStressFailures >= CONFIG.petSadFailureThreshold) {
+            return applyPetPenalty();
+        }
+    }
+    if (state.petStressed || result !== "completed") return "";
+    return checkPetGrowth(clean);
 }
 
-function checkWeeklyReward() {
-    if (
-        state.weeklyCompleted >= state.nextPetRewardThreshold &&
-        getWeeklyAverage() <= CONFIG.petRewardMaxAverageDistractions
-    ) {
-        state.petLevel += 1;
+function applyPetPenalty() {
+    state.petStressDistractions = 0;
+    state.petStressFailures = 0;
+    if (state.petLevel === 1 && state.petStressed) return "Your pet stays in its stressed Baby form.";
+    if (state.petLevel <= 3 && !state.petStressed) {
+        state.petStressed = true;
+        return "Your pet is stressed. Keep a clean completion to help it recover.";
+    }
+
+    state.petGrowthCheckpoint = bestPetGrowth();
+    state.petLevel -= 1;
+    state.petStressed = false;
+    state.petGrowthCredit = 0;
+    state.cleanSessionCount = 0;
+    state.cleanSessionDays = [];
+    state.nextPetRewardThreshold = state.weeklyCompleted + CONFIG.petRewardSessionStep;
+    return `Your pet dropped to Level ${state.petLevel}. The next growth milestone starts fresh.`;
+}
+
+function checkPetGrowth(clean) {
+    if (state.petLevel < 3) {
+        if (state.weeklyCompleted + state.petGrowthCredit < state.nextPetRewardThreshold
+            || getWeeklyAverage() > CONFIG.petRewardMaxAverageDistractions) return "";
         state.nextPetRewardThreshold += CONFIG.petRewardSessionStep;
-        return `Great week. Your pet grew to Level ${state.petLevel}.`;
+    } else {
+        const goal = PET_EVOLUTION_GOALS.find(entry => entry.level === state.petLevel + 1);
+        if (!clean || !goal || state.cleanSessionCount < goal.sessions || state.cleanSessionDays.length < goal.days) return "";
     }
-
-    return "";
+    state.petLevel += 1;
+    return `Your pet grew to Level ${state.petLevel}.`;
 }
 
-function resetWeek() {
-    if (!window.confirm("Reset all weekly stats? This can't be undone.")) {
-        return;
-    }
-    stopTimer();
-    state = {
-        ...state,
-        weeklyCompleted: 0,
-        weeklyDistractionTotal: 0,
-        weeklyBreakTotal: 0,
-        weeklySessionCount: 0,
-        failStreak: 0,
-        successStreak: 0,
-        petStressDistractions: 0,
-        petStressFailures: 0,
-        nextPetRewardThreshold: CONFIG.petRewardSessionStep,
-        currentDistractionCount: 0,
-        currentBreakCount: 0,
-        sessionState: "idle",
-        resumeEnvironmentAfterBreak: false,
-        timerStartedAt: null,
-        timerEndsAt: null,
-        timeLeft: state.sessionDuration * 60
+function bestPetGrowth() {
+    const current = {
+        level: state.petLevel,
+        cleanCount: state.cleanSessionCount,
+        cleanDays: [...state.cleanSessionDays],
+        completions: state.weeklyCompleted + state.petGrowthCredit,
+        target: state.nextPetRewardThreshold
     };
+    const best = state.petGrowthCheckpoint;
+    if (!best || current.level > best.level) return current;
+    if (current.level < best.level) return best;
+    const betterWeeklyProgress = current.target - current.completions <= best.target - best.completions ? current : best;
+    return {
+        ...betterWeeklyProgress,
+        cleanCount: Math.max(current.cleanCount, best.cleanCount),
+        cleanDays: sanitizeCleanDays([...current.cleanDays, ...best.cleanDays])
+    };
+}
 
-    updateOutput("Weekly stats reset.");
+function clearWeeklyResetConfirmation() {
+    elements.resetWeekInput.value = "";
+    elements.confirmResetWeekBtn.disabled = true;
+}
+
+function resetWeek(event) {
+    event.preventDefault();
+    if (elements.resetWeekInput.value !== "RESET") return;
+
+    if (canUseStorage) refreshSharedSession();
+    if (state.sessionState !== "idle") restoreUnkeptSessionStats();
+    const growth = bestPetGrowth();
+    state.weeklyCompleted = 0;
+    state.weeklyDistractionTotal = 0;
+    state.weeklyBreakTotal = 0;
+    state.weeklySessionCount = 0;
+    state.failStreak = 0;
+    state.successStreak = 0;
+    state.petLevel = growth.level;
+    state.petStressed = false;
+    state.petStressDistractions = 0;
+    state.petStressFailures = 0;
+    state.petGrowthCheckpoint = null;
+    state.petGrowthCredit = growth.level < 3 ? growth.completions : 0;
+    state.nextPetRewardThreshold = growth.target;
+    state.cleanSessionCount = growth.cleanCount;
+    state.cleanSessionDays = [...growth.cleanDays];
+    resetActiveSession();
+    elements.resetWeekDialog.close();
+    updateOutput(`Weekly stats reset. Pet restored to Level ${state.petLevel}.`);
     saveAndRender();
 }
 
@@ -907,263 +1504,199 @@ function getWeeklyAverage() {
     return state.weeklyDistractionTotal / state.weeklySessionCount;
 }
 
+function sanitizeParkingSections(sections) {
+    if (!Array.isArray(sections)) return [];
+    return sections.flatMap(section => {
+        if (!section || typeof section.id !== "string" || !/^list-[a-f0-9-]+$/.test(section.id) || typeof section.name !== "string") return [];
+        const name = section.name.trim().slice(0, 40);
+        return name ? [{ id: section.id, name, items: sanitizeParkingLot(section.items, 50) }] : [];
+    });
+}
+
+function currentParkingSection() {
+    return state.parkingSections.find(section => section.id === selectedParkingSection)
+        || (selectedParkingSection === "tasks"
+            ? { id: "tasks", name: "To-Do Tasks", items: state.todoTasks }
+            : { id: "thoughts", name: "Distracting Thoughts", items: state.parkingLot });
+}
+
+function createParkingSection(event) {
+    event.preventDefault();
+    const input = document.getElementById("parkingSectionName");
+    const name = input.value.trim();
+    const names = ["Distracting Thoughts", "To-Do Tasks", ...state.parkingSections.map(section => section.name)];
+    if (!name || names.some(existing => existing.toLowerCase() === name.toLowerCase())) {
+        input.setCustomValidity(name ? "Choose a different section name." : "Enter a section name.");
+        input.reportValidity();
+        return;
+    }
+    const section = { id: `list-${crypto.randomUUID()}`, name, items: [] };
+    state.parkingSections.push(section);
+    selectedParkingSection = section.id;
+    event.currentTarget.hidden = true;
+    input.value = "";
+    saveAndRender();
+    elements.parkingLotInput.focus();
+}
+
+function deleteParkingSection() {
+    const section = currentParkingSection();
+    if (!section.id.startsWith("list-")) return;
+    if (section.items.length && !window.confirm(`Delete “${section.name}” and its saved items?`)) return;
+    state.parkingSections = state.parkingSections.filter(item => item.id !== section.id);
+    selectedParkingSection = "thoughts";
+    saveAndRender();
+    document.getElementById("parkingSection").focus();
+}
+
 function parkThought() {
     const thought = elements.parkingLotInput.value.trim().slice(0, 160);
     if (!thought) {
         elements.parkingLotInput.focus();
         return;
     }
-
-    state.parkingLot = [thought, ...state.parkingLot.filter((item) => item !== thought)].slice(0, 5);
+    const section = currentParkingSection();
+    if (section.id === "tasks") {
+        addTodoTask(thought);
+        return;
+    }
+    const existing = section.items.indexOf(thought);
+    if (existing >= 0) section.items.splice(existing, 1);
+    if (section.id !== "thoughts" && section.items.length >= 50) {
+        updateOutput("This section is full. Dismiss an item to make room.");
+        return;
+    }
+    section.items.unshift(thought);
+    if (section.id === "thoughts") section.items.splice(5);
     elements.parkingLotInput.value = "";
-    updateOutput("Thought parked. Back to the work in front of you.");
+    updateOutput(`Saved in ${section.name}.`);
     saveAndRender();
 }
 
 function clearParkingLot() {
-    if (!state.parkingLot.length) {
+    const section = currentParkingSection();
+    if (section.id === "tasks") {
+        updateTodoTasks(() => {
+            state.todoTasks = [];
+            updateOutput("To-Do Tasks cleared.");
+        });
         return;
     }
-
-    state.parkingLot = [];
-    updateOutput("Thought parking lot cleared.");
+    if (!section.items.length) return;
+    section.items.length = 0;
+    updateOutput(`${section.name} cleared.`);
     saveAndRender();
 }
 
 function handleParkingLotAction(event) {
-    const actionButton = event.target.closest("button[data-parking-action]");
-    if (!actionButton) {
+    const button = event.target.closest("button[data-parking-action]");
+    if (!button) return;
+
+    const section = currentParkingSection();
+    if (section.id === "tasks") {
+        handleTodoAction(button);
         return;
     }
-
-    const thoughtIndex = Number(actionButton.dataset.parkingIndex);
-    const thought = state.parkingLot[thoughtIndex];
-    if (!thought) {
-        return;
-    }
-
-    state.parkingLot.splice(thoughtIndex, 1);
-    updateOutput("Thought dismissed from the parking lot.");
-
+    const index = Number(button.dataset.parkingIndex);
+    const thought = section.items[index];
+    if (!thought) return;
+    section.items.splice(index, 1);
+    updateOutput("Item dismissed from the parking lot.");
     saveAndRender();
 }
 
-function generateMotivation() {
-    const typedGoal = elements.motivationGoalInput.value.trim();
-    state.motivation.goal = typedGoal || state.motivation.goal.trim();
-    state.motivation.mood = normalizeMotivationMood(elements.motivationMoodSelect.value);
-    const generated = buildMotivationSpeech();
-    state.motivation.lastSpeech = generated.speech;
-    state.motivation.lastSearchUrl = generated.searchUrl;
-    updateOutput("Your pet made a motivation boost for this goal.");
-    saveAndRender();
-
+function updateTodoTasks(change) {
+    return withSessionLock(() => {
+        if (canUseStorage) refreshSharedSession();
+        if (change() !== false) saveAndRender();
+    });
 }
 
-function buildMotivationSpeech() {
-    const goal = getMotivationGoal();
-    const mood = normalizeMotivationMood(state.motivation.mood);
-    const moodLine = getMotivationMoodLine(mood);
-    const firstStep = getSuggestedFirstStep(goal);
-    const voiceProfile = getPetVoiceProfile();
-    const sessionMinutes = Math.min(12, Math.max(5, Math.round(state.adaptiveProfile.recommendedMinutes / 3)));
-    const speech = [
-        voiceProfile.opener,
-        moodLine,
-        `Your goal: ${goal}.`,
-        `For the next ${sessionMinutes} minutes, ignore the giant version of the project and do this: ${firstStep}.`,
-        voiceProfile.promise
-    ].join(" ");
-
-    return {
-        speech,
-        searchUrl: buildMotivationSearchUrl(goal, mood)
-    };
-}
-
-function getMotivationGoal() {
-    const goal = (state.motivation.goal || "").trim();
-    return goal || "the project in front of you";
-}
-
-function getMotivationMoodLine(mood) {
-    const lines = {
-        stuck: "You do not need the whole answer yet; you need one honest next move.",
-        tired: "Low energy still counts. We are aiming for a small win, not a dramatic comeback.",
-        overwhelmed: "The big version can wait. Fold the work until it fits in your hands.",
-        avoidant: "Avoiding it made sense for a minute, but now we are making the first step too small to fear.",
-        deadline: "Pressure is loud, so we are going to be quieter and more specific than the pressure.",
-        reset: "A reset is not starting over. It is choosing the next clean action from right here."
-    };
-
-    return lines[mood] || lines.stuck;
-}
-
-function getSuggestedFirstStep(goal) {
-    const lowerGoal = goal.toLowerCase();
-    if (/\b(essay|write|paper|draft|paragraph|story)\b|application essay|college application/.test(lowerGoal)) {
-        return "write one rough sentence that is allowed to be messy";
-    }
-
-    if (/\b(code|app|website|bug|feature|project|repo)\b/.test(lowerGoal)) {
-        return "open the file or screen that matters most and fix one visible thing";
-    }
-
-    if (/(study|test|exam|quiz|class|homework)/.test(lowerGoal)) {
-        return "answer one question or summarize one small section";
-    }
-
-    if (/(clean|room|desk|organize)/.test(lowerGoal)) {
-        return "clear one tiny surface before touching anything else";
-    }
-
-    if (/(email|message|apply|application)/.test(lowerGoal)) {
-        return "write the first two lines and leave polishing for later";
-    }
-
-    return "set a tiny timer and touch the easiest piece of the work";
-}
-
-function getPetVoiceProfile() {
-    const profiles = {
-        dragon: {
-            label: "ember voice",
-            rate: 0.9,
-            pitch: 0.75,
-            opener: "In my ember voice: I am guarding the door, and perfection is not getting past me today.",
-            promise: "Give me the first spark, and I will keep the fire from going out.",
-            scale: [196, 246.94, 293.66, 392]
-        },
-        dog: {
-            label: "loyal voice",
-            rate: 1,
-            pitch: 1.08,
-            opener: "In my loyal voice: I am right here with you, tail up, no judgment.",
-            promise: "Do the next tiny thing and I will stay beside you for the next one too.",
-            scale: [220, 277.18, 329.63, 440]
-        },
-        cat: {
-            label: "cool voice",
-            rate: 0.92,
-            pitch: 0.95,
-            opener: "In my cool cat voice: we are not panicking, because panicking is deeply inefficient.",
-            promise: "Start casually, make progress anyway, and pretend it was your idea all along.",
-            scale: [174.61, 220, 261.63, 329.63]
-        },
-        chicken: {
-            label: "brave voice",
-            rate: 1.12,
-            pitch: 1.25,
-            opener: "In my brave chicken voice: small wings, big courage, immediate action.",
-            promise: "Peck at the task once, then once more, and suddenly the pile is smaller.",
-            scale: [261.63, 329.63, 392, 523.25]
-        },
-        phoenix: {
-            label: "comeback voice",
-            rate: 0.94,
-            pitch: 1.02,
-            opener: "In my comeback voice: ashes are not the end; they are just dramatic starting material.",
-            promise: "One clean action is enough to prove you are rising again.",
-            scale: [196, 261.63, 329.63, 493.88]
-        },
-        owl: {
-            label: "wise voice",
-            rate: 0.82,
-            pitch: 0.88,
-            opener: "In my quiet owl voice: look only at the branch in front of you.",
-            promise: "Begin with one clear move, and the next one will be easier to see.",
-            scale: [164.81, 220, 293.66, 329.63]
-        },
-        fox: {
-            label: "clever voice",
-            rate: 1.02,
-            pitch: 1,
-            opener: "In my clever fox voice: we are going to outsmart the task by making it smaller.",
-            promise: "Take the sneaky easy entrance, then keep your momentum before doubt notices.",
-            scale: [220, 261.63, 349.23, 440]
-        },
-        wolf: {
-            label: "steady voice",
-            rate: 0.9,
-            pitch: 0.82,
-            opener: "In my steady wolf voice: breathe, square up, and stay with the pack.",
-            promise: "You do not need to sprint. You need to keep moving long enough to trust yourself again.",
-            scale: [146.83, 196, 246.94, 293.66]
-        },
-        bunny: {
-            label: "gentle voice",
-            rate: 0.96,
-            pitch: 1.22,
-            opener: "In my gentle bunny voice: soft start, brave heart, tiny steps.",
-            promise: "Make it easy enough to begin, then let beginning do its quiet magic.",
-            scale: [261.63, 329.63, 392, 493.88]
-        },
-        turtle: {
-            label: "slow steady voice",
-            rate: 0.78,
-            pitch: 0.86,
-            opener: "In my slow steady voice: no rush, no drama, just the next step.",
-            promise: "Slow work is still work, and steady work becomes real before you notice.",
-            scale: [130.81, 174.61, 196, 261.63]
+function addTodoTask(text) {
+    return updateTodoTasks(() => {
+        const existing = state.todoTasks.findIndex(task => task.text === text);
+        if (existing < 0 && state.todoTasks.length >= 50) {
+            updateOutput("This section is full. Dismiss an item to make room.");
+            return false;
         }
-    };
-
-    return profiles[state.settings.petAppearance] || profiles.dragon;
+        const task = existing === -1 ? { id: crypto.randomUUID(), text, done: false } : state.todoTasks.splice(existing, 1)[0];
+        state.todoTasks.unshift(task);
+        elements.parkingLotInput.value = "";
+        updateOutput("Saved in To-Do Tasks.");
+        if (existing === -1 && canUseStorage && state.settings.askSystemForTasks) {
+            // Open the question after the task has been saved.
+            queueMicrotask(() => {
+                if (!canUseStorage || todoPrompt.open) return;
+                promptedTodoId = task.id;
+                todoPrompt.returnValue = "skip";
+                todoPrompt.querySelector("[data-todo-prompt-text]").textContent = task.text;
+                todoPrompt.showModal();
+            });
+        }
+    });
 }
 
-function buildMotivationSearchUrl(goal, mood) {
-    const moodLabel = {
-        stuck: "when stuck",
-        tired: "when tired",
-        overwhelmed: "when overwhelmed",
-        avoidant: "stop procrastinating",
-        deadline: "deadline focus",
-        reset: "reset motivation"
-    }[mood] || "focus motivation";
-    const query = `${goal} ${moodLabel} motivation visual ideas`;
-    return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`;
-}
-
-function speakMotivation() {
-    if (!state.motivation.lastSpeech) {
-        generateMotivation();
-    }
-
-    if (!("speechSynthesis" in window)) {
-        updateOutput("This browser does not support reading the motivation out loud.");
-        render();
+async function handleTodoAction(button) {
+    const id = button.dataset.todoId;
+    const action = button.dataset.parkingAction;
+    if (action === "system") {
+        openTodoSystem(id);
         return;
     }
-
-    const voiceProfile = getPetVoiceProfile();
-    const utterance = new SpeechSynthesisUtterance(state.motivation.lastSpeech);
-    utterance.rate = voiceProfile.rate;
-    utterance.pitch = voiceProfile.pitch;
-    utterance.volume = 0.95;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utterance);
-    updateOutput(`${getPetAppearance().emoji} is reading your motivation out loud.`);
-    render();
-}
-
-function openMotivationSearch() {
-    const goal = elements.motivationGoalInput.value.trim() || getMotivationGoal();
-    const mood = normalizeMotivationMood(elements.motivationMoodSelect.value);
-    const searchUrl = buildMotivationSearchUrl(goal, mood);
-    state.motivation.lastSearchUrl = searchUrl;
-    persistState();
-    window.open(searchUrl, "_blank", "noopener,noreferrer");
-}
-
-function openFocusSource() {
-    const sourceUrl = getFocusSourceUrl();
-    if (!sourceUrl) {
-        updateOutput("Choose a study source first.");
-        render();
+    if (action === "start") {
+        await withSessionLock(() => {
+            if (canUseStorage) refreshSharedSession();
+            const task = state.todoTasks.find(item => item.id === id && !item.done);
+            if (task && beginSession(null, sanitizeSessionTodo(task))) {
+                elements.timerDisplay.scrollIntoView({ block: "center" });
+                elements.timerDisplay.focus({ preventScroll: true });
+            }
+        });
         return;
     }
+    await updateTodoTasks(() => {
+        const task = state.todoTasks.find(item => item.id === id);
+        if (!task) return false;
+        if (action === "toggle") task.done = !task.done;
+        else {
+            state.todoTasks = state.todoTasks.filter(item => item !== task);
+            updateOutput("Item dismissed from the parking lot.");
+        }
+    });
+    if (action === "toggle") elements.parkingLotList.querySelector(`[data-todo-id="${id}"][data-parking-action="toggle"]`)?.focus();
+}
 
-    openTrustedMediaUrl(sourceUrl);
+function openTodoSystem(id) {
+    const linked = readBuilderSystems().find(system => system?.sourceTaskId === id && /^\d{1,20}$/.test(system.id));
+    location.hash = linked ? `review-${linked.id}` : `task-${id}`;
+}
+
+function readBuilderSystems() {
+    try {
+        const store = JSON.parse(localStorage.getItem(SYSTEM_BUILDER_STORAGE_KEY) || "{}");
+        return Array.isArray(store?.systems) ? store.systems : [];
+    } catch {
+        return [];
+    }
+}
+
+// Call under the shared session and system lock after committing the system store.
+export function saveFinishedTodoSystems(systems) {
+    if (!canUseStorage || !systems.some(system => isTodoId(system?.sourceTaskId))) return;
+    try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
+        const tasks = readTodoTasks(saved);
+        if (!applyFinishedTodoSystems(tasks, systems)) return;
+        saved.todoTasks = tasks;
+        delete saved.taskParking;
+        delete saved.completedParkingTasks;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+        state.todoTasks = tasks;
+        if (isFocusPage) renderParkingLot();
+    } catch {
+        showStorageWarning();
+    }
 }
 
 function recordAdaptiveEvent(type) {
@@ -1298,24 +1831,31 @@ function countRecentAdaptiveEvents(recentEvents) {
 }
 
 function render() {
+    miniFocus.updateSession(
+        state.sessionState, getSessionStatusLabel(),
+        `${state.currentDistractionCount}/${CONFIG.distractionLimit}`,
+        `${state.currentBreakCount}/${CONFIG.breakLimit}`, state.sessionSystem, state.sessionTodo
+    );
+    renderTimer();
+    if (!isFocusPage) return;
     renderTabs();
     applyThemeSettings();
     renderStatusBits();
-    renderTimer();
     renderPet();
     renderHomeHighlights();
     renderAdaptiveCoach();
     renderSessionControls();
     renderSettings();
     renderFocusEnvironment();
-    renderMotivation();
     renderParkingLot();
+    renderSessionHistory();
 }
 
 function renderTabs() {
     elements.appTabs.forEach((tabButton) => {
         const isActive = tabButton.dataset.tab === state.activeTab;
         tabButton.classList.toggle("is-active", isActive);
+        tabButton.setAttribute("aria-pressed", String(isActive));
     });
 
     elements.appPanels.forEach((panel) => {
@@ -1336,13 +1876,13 @@ function renderStatusBits() {
     elements.focusDistractionCounter.textContent = `${state.currentDistractionCount} / ${CONFIG.distractionLimit}`;
     elements.focusBreakCounter.textContent = `${state.currentBreakCount} / ${CONFIG.breakLimit}`;
     elements.timerNote.textContent = getTimerNote();
-    const sessionIsActive = state.sessionState === "running" || state.sessionState === "paused";
+    const sessionIsActive = state.sessionState !== "idle";
     elements.startBtn.disabled = sessionIsActive;
     elements.startBtn.textContent = state.sessionState === "paused"
         ? "Session Paused"
         : state.sessionState === "running"
             ? "Session Running"
-            : "Start Session";
+            : state.sessionState === "awaiting-result" ? "Mark Session Result" : "Start Session";
     elements.welcomeMessage.textContent = getWelcomeMessage();
     elements.heroPurpose.textContent = getHeroPurpose();
 }
@@ -1360,12 +1900,19 @@ function renderSessionControls() {
 function renderTimer() {
     const displaySeconds = state.sessionState === "idle"
         ? state.sessionDuration * 60
-        : state.timeLeft;
+        : state.sessionState === "awaiting-result" ? 0 : state.timeLeft;
 
     const minutes = Math.floor(displaySeconds / 60);
     const seconds = String(displaySeconds % 60).padStart(2, "0");
     const timeString = `${minutes}:${seconds}`;
+    miniFocus.updateTime(timeString);
+    if (!isFocusPage) return;
     elements.timerDisplay.textContent = timeString;
+    elements.focusSessionType.textContent = sessionTypeLabel(sessionType(state.sessionSystem, state.sessionTodo));
+    elements.focusSystemAction.hidden = !state.sessionSystem && !state.sessionTodo && !state.systemTask;
+    elements.focusSystemAction.textContent = state.sessionSystem
+        ? `${state.sessionSystem.name} · ${state.sessionSystem.action}`
+        : state.sessionTodo?.text || state.systemTask;
     elements.clearSystemTaskBtn.hidden = !state.systemTask || state.sessionState === "running" || state.sessionState === "paused";
 
     if (state.sessionState === "running") {
@@ -1387,15 +1934,13 @@ function clearSystemTask() {
 function renderPet() {
     const petAppearance = getPetAppearance();
     const currentStage = getPetStageFromLevel(state.petLevel);
-    const nextStage = getPetStageFromLevel(state.petLevel + 1);
-    const nextFormLabel = `${nextStage.label} ${petAppearance.emoji}`;
     const petMood = getPetMood();
-    const petSketch = getPetSketchMarkup(state.settings.petAppearance, currentStage.key, petMood.key);
+    const petSketch = petArtwork(state.settings.petAppearance, currentStage.key, petMood.key);
     elements.petAvatar.innerHTML = `
         <div class="pet-stamp-art">${petSketch}</div>
         <div class="pet-stamp-copy">
             <strong>${petAppearance.emoji}</strong>
-            <span>Lv ${state.petLevel}${petMood.isSad ? " · sad" : ""}</span>
+            <span>Lv ${state.petLevel}${petMood.isSad ? " · stressed" : ""}</span>
         </div>
     `;
     elements.petAvatar.dataset.mood = petMood.key;
@@ -1403,14 +1948,65 @@ function renderPet() {
     elements.petInfo.textContent = String(state.petLevel);
     const petMoodLabel = petMood.isSad ? `${petMood.label} ` : "";
     elements.petLevelDisplay.textContent = `${petMoodLabel}${petAppearance.emoji} ${currentStage.label} Level ${state.petLevel}`;
-    elements.petGoal.textContent = `${state.nextPetRewardThreshold} sessions`;
+    renderPetGrowth(currentStage.key);
     elements.petSummary.textContent = petMood.isSad
-        ? `${petAppearance.emoji}: ${petMood.reason}. It shrank into a smaller sketch form, but ${nextFormLabel} can still grow from ${state.nextPetRewardThreshold} completed sessions with low distractions.`
-        : `${petAppearance.emoji}: ${petAppearance.summary} Current stage: ${currentStage.label}. ${nextFormLabel} form unlock energy comes from ${state.nextPetRewardThreshold} completed sessions with low distractions. A small sad version appears after 9 distractions or 4 failed sessions.`;
+        ? "Keep a clean completion to return your pet to its normal form."
+        : petAppearance.summary;
+    document.getElementById("petPenaltyNote").textContent = getPetPenaltyNote();
     elements.petPortrait.dataset.pet = state.settings.petAppearance;
     elements.petPortrait.dataset.mood = petMood.key;
     elements.petSketch.innerHTML = petSketch;
     renderPetLevelCards();
+}
+
+function renderPetGrowth(stage) {
+    const full = stage === "full";
+    const advanced = full || stage === "adult" || stage === "evolved";
+    const meters = document.getElementById("petGrowthMeters");
+    const hint = document.getElementById("petGrowthHint");
+    document.getElementById("petGrowthTitle").textContent = full ? "Milestone Reached" : "Next Growth Milestone";
+
+    let progress;
+    if (advanced) {
+        const goal = PET_EVOLUTION_GOALS[stage === "adult" ? 0 : 1];
+        elements.petGoal.textContent = stage === "adult" ? "Evolved" : "Full Potential";
+        progress = [
+            { label: "Kept clean sessions", value: state.cleanSessionCount, target: goal.sessions },
+            { label: "Different study days", value: state.cleanSessionDays.length, target: goal.days }
+        ];
+        hint.textContent = full
+            ? "Your highest form is unlocked for every pet you choose."
+            : "Keep a completion with zero breaks and distractions. Study on a new day to advance the days goal.";
+    } else {
+        elements.petGoal.textContent = stage === "baby" ? "Teen" : "Adult";
+        progress = [{ label: "Completions toward this level", value: state.weeklyCompleted + state.petGrowthCredit, target: state.nextPetRewardThreshold }];
+        hint.textContent = `Keep weekly distractions at or below ${CONFIG.petRewardMaxAverageDistractions} per session on average. Your current average is ${getWeeklyAverage().toFixed(2)}.`;
+    }
+
+    meters.replaceChildren(...progress.map(({ label, value, target }, index) => {
+        const row = document.createElement("div");
+        row.className = "pet-growth-meter";
+        const caption = document.createElement("label");
+        const count = document.createElement("strong");
+        const meter = document.createElement("progress");
+        const capped = Math.min(value, target);
+        meter.id = `petGrowthMeter${index}`;
+        meter.value = capped;
+        meter.max = target;
+        caption.htmlFor = meter.id;
+        count.textContent = `${capped} / ${target}`;
+        caption.append(label, count);
+        row.append(caption, meter);
+        return row;
+    }));
+}
+
+function getPetGrowthProgress(stage) {
+    const nextGoal = stage === "adult" ? PET_EVOLUTION_GOALS[0]
+        : stage === "evolved" ? PET_EVOLUTION_GOALS[1] : null;
+    if (nextGoal) return `${Math.min(state.cleanSessionCount, nextGoal.sessions)}/${nextGoal.sessions} clean sessions · ${Math.min(state.cleanSessionDays.length, nextGoal.days)}/${nextGoal.days} days`;
+    if (stage === "full") return "Full Potential reached";
+    return `${Math.max(state.nextPetRewardThreshold - state.weeklyCompleted - state.petGrowthCredit, 0)} more completed sessions until the next growth target`;
 }
 
 function renderHomeHighlights() {
@@ -1419,17 +2015,14 @@ function renderHomeHighlights() {
     const stage = getPetStageFromLevel(state.petLevel);
     const petMood = getPetMood();
     const cleanWins = Math.max(state.successStreak, 0);
-    const sessionsRemaining = Math.max(state.nextPetRewardThreshold - state.weeklyCompleted, 0);
-    const environmentDetail = descriptor.embedUrl === "about:blank"
-        ? "Your focus tab is ready for a new media source."
-        : `${descriptor.environmentLabel} is ${state.focusEnvironment.isPlaying ? "playing" : "loaded"} in the study box as a ${descriptor.typeLabel.toLowerCase()}.`;
+    const environmentDetail = state.focusEnvironment.isPlaying ? "Built-in study audio is playing." : descriptor.caption;
 
     elements.homeEnvironmentSummary.textContent = descriptor.trackLabel;
     elements.homeEnvironmentDetail.textContent = environmentDetail;
-    elements.homePetSummary.textContent = `${petAppearance.emoji} ${stage.label} · Lv ${state.petLevel}${petMood.isSad ? " · small/sad" : ""}`;
+    elements.homePetSummary.textContent = `${petAppearance.emoji} ${stage.label} · Lv ${state.petLevel}${petMood.isSad ? " · stressed" : ""}`;
     elements.homePetDetail.textContent = petMood.isSad
-        ? `${petMood.reason}. Keep the next sessions cleaner to protect future growth.`
-        : `${sessionsRemaining} more completed session${sessionsRemaining === 1 ? "" : "s"} until your next pet growth target.`;
+        ? "Keep a clean completion to help your pet recover."
+        : getPetGrowthProgress(stage.key);
     elements.homeMomentumSummary.textContent = `${cleanWins} clean win${cleanWins === 1 ? "" : "s"}`;
     elements.homeMomentumDetail.textContent = cleanWins >= CONFIG.cleanStreakRewardThreshold
         ? "You already earned a longer focus block. Keep the streak calm."
@@ -1445,6 +2038,7 @@ function renderAdaptiveCoach() {
 }
 
 function renderSettings() {
+    document.getElementById("askSystemForTasks").checked = state.settings.askSystemForTasks;
     elements.themeSelect.value = state.settings.theme;
     elements.paperTintInput.value = normalizeColorValue(state.settings.paperTint);
     elements.paperTintValue.textContent = normalizeColorValue(state.settings.paperTint);
@@ -1459,8 +2053,6 @@ function renderSettings() {
 
 function renderFocusEnvironment() {
     const descriptor = getCurrentEnvironmentDescriptor();
-    const canShowEmbed = descriptor.embedUrl !== "about:blank" && !focusEmbedFailed;
-    const needsMediaFallback = focusEmbedFailed || (descriptor.provider === "youtube" && descriptor.embedUrl === "about:blank");
     elements.natureTrackList.innerHTML = renderTrackOptions("nature");
     elements.noiseTrackList.innerHTML = renderTrackOptions("noise");
     elements.handpanTrackList.innerHTML = renderTrackOptions("handpan");
@@ -1469,7 +2061,7 @@ function renderFocusEnvironment() {
     elements.environmentVolume.value = String(state.focusEnvironment.volume);
     elements.environmentVolumeValue.textContent = `${state.focusEnvironment.volume}%`;
     elements.environmentVolume.disabled = !descriptor.canAdjustVolume;
-    elements.customMediaInput.value = state.focusEnvironment.customLink;
+    if (!mediaInputEdited) elements.customMediaInput.value = state.focusEnvironment.customLink;
     elements.savedCustomLink.textContent = state.focusEnvironment.customLink
         ? state.focusEnvironment.customLink
         : "No custom link saved yet.";
@@ -1478,55 +2070,41 @@ function renderFocusEnvironment() {
         : "No saved custom source yet.";
     elements.openCustomLinkBtn.disabled = !state.focusEnvironment.customLink;
     elements.removeCustomLinkBtn.disabled = !state.focusEnvironment.customLink;
-    elements.environmentPlayBtn.disabled = state.sessionState === "paused"
-        || (!descriptor.isGenerated && descriptor.embedUrl === "about:blank");
+    elements.environmentPlayBtn.disabled = state.sessionState === "paused" || !descriptor.isGenerated;
     elements.environmentPauseBtn.disabled = !descriptor.canPause;
     elements.focusMediaTitle.textContent = descriptor.title;
     elements.focusMediaCaption.textContent = descriptor.caption;
     elements.focusMediaType.textContent = descriptor.typeLabel;
-    elements.focusMediaStage.dataset.shell = descriptor.shell || "empty";
-    elements.focusMediaTitle.parentElement.dataset.shell = descriptor.shell || "empty";
-    elements.focusMediaEmpty.textContent = descriptor.emptyMessage || "Choose a study source to load it here.";
-    elements.focusMediaEmpty.hidden = descriptor.embedUrl !== "about:blank" || needsMediaFallback;
-    elements.focusMediaFallback.hidden = !needsMediaFallback;
-    elements.focusMediaFrame.hidden = !canShowEmbed;
-    elements.focusGeneratedVisual.hidden = true;
-    elements.focusGeneratedChip.textContent = descriptor.generatedChip || "Built-in environment";
-    elements.focusGeneratedTitle.textContent = descriptor.generatedTitle || descriptor.title;
-    elements.focusGeneratedCaption.textContent = descriptor.generatedCaption || descriptor.caption;
-}
-
-function renderMotivation() {
-    const petAppearance = getPetAppearance();
-    const stage = getPetStageFromLevel(state.petLevel);
-    const petMood = getPetMood();
-    const voiceProfile = getPetVoiceProfile();
-    const searchUrl = buildMotivationSearchUrl(getMotivationGoal(), state.motivation.mood);
-
-    if (document.activeElement !== elements.motivationGoalInput) {
-        elements.motivationGoalInput.value = state.motivation.goal;
-    }
-    elements.motivationMoodSelect.value = normalizeMotivationMood(state.motivation.mood);
-    elements.motivationPetArt.innerHTML = getPetSketchMarkup(state.settings.petAppearance, stage.key, petMood.key);
-    elements.motivationPetArt.dataset.pet = state.settings.petAppearance;
-    elements.motivationPetArt.dataset.mood = petMood.key;
-    elements.motivationSpeaker.textContent = `${petAppearance.emoji} ${voiceProfile.label}`;
-    elements.motivationTitle.textContent = state.motivation.lastSpeech
-        ? `${petAppearance.emoji} says: start tiny, then keep moving.`
-        : "Your pet is waiting for your goal.";
-    elements.motivationSpeech.textContent = state.motivation.lastSpeech
-        || "Write the thing you are trying to work on, then let your pet turn it into a small push you can actually use.";
-    elements.motivationOnlineLink.href = searchUrl;
-    elements.motivationOnlineLink.hidden = !state.motivation.lastSpeech;
-    elements.playMotivationSongBtn.disabled = Boolean(state.motivation.songPlaying);
-    elements.stopMotivationSongBtn.disabled = !state.motivation.songPlaying;
+    elements.openYoutubePlaylistBtn.hidden = descriptor.provider !== "youtube";
+    elements.openSpotifyPlaylistBtn.hidden = descriptor.provider !== "spotify";
+    const saved = parseStudyLink(state.focusEnvironment.customLink);
+    const youtubeAction = curatedYouTubePlayback(saved) ? "Play on YouTube" : "Check and open on YouTube";
+    elements.openYoutubePlaylistBtn.textContent = youtubeAction;
+    elements.openCustomLinkBtn.textContent = saved?.provider === "spotify"
+        ? "Open in Spotify" : saved ? youtubeAction : "Open Source";
+    elements.focusMediaStage.dataset.shell = descriptor.shell;
+    elements.focusMediaTitle.parentElement.dataset.shell = descriptor.shell;
+    elements.focusMediaStage.hidden = descriptor.embedUrl === "about:blank";
+    elements.focusGeneratedCaption.hidden = !descriptor.isGenerated;
+    elements.focusGeneratedCaption.textContent = state.focusEnvironment.isPlaying ? "Playing in this tab" : "Use Play to start.";
 }
 
 function renderParkingLot() {
-    elements.parkingLotList.innerHTML = "";
-    elements.clearParkingLotBtn.disabled = state.parkingLot.length === 0;
+    const section = currentParkingSection();
+    selectedParkingSection = section.id;
+    const select = document.getElementById("parkingSection");
+    const choices = [
+        { id: "thoughts", name: "Distracting Thoughts" },
+        { id: "tasks", name: "To-Do Tasks" },
+        ...state.parkingSections
+    ];
+    select.replaceChildren(...choices.map(({ id, name }) => new Option(name, id, false, id === section.id)));
+    document.getElementById("parkingSectionTitle").textContent = section.name;
+    document.getElementById("deleteParkingSection").hidden = !section.id.startsWith("list-");
+    elements.parkingLotList.replaceChildren();
+    elements.clearParkingLotBtn.disabled = section.items.length === 0;
 
-    if (!state.parkingLot.length) {
+    if (!section.items.length) {
         const emptyItem = document.createElement("li");
         emptyItem.className = "parking-lot-empty";
         emptyItem.textContent = "Nothing waiting for later yet.";
@@ -1534,24 +2112,49 @@ function renderParkingLot() {
         return;
     }
 
-    state.parkingLot.forEach((thought) => {
+    const systems = section.id === "tasks" ? readBuilderSystems() : [];
+    section.items.forEach((thought, index) => {
         const item = document.createElement("li");
         const copy = document.createElement("span");
-        copy.textContent = thought;
+        copy.textContent = section.id === "tasks" ? thought.text : thought;
         const actions = document.createElement("div");
         actions.className = "parking-lot-item-actions";
-
-        const dismissButton = document.createElement("button");
-        dismissButton.type = "button";
-        dismissButton.className = "text-action parking-dismiss";
-        dismissButton.dataset.parkingAction = "dismiss";
-        dismissButton.dataset.parkingIndex = String(state.parkingLot.indexOf(thought));
-        dismissButton.textContent = "Dismiss";
-
-        actions.append(dismissButton);
+        if (section.id === "tasks") {
+            item.classList.toggle("parked-task-done", thought.done);
+            const linked = systems.some(system => system?.sourceTaskId === thought.id);
+            const toggle = todoAction(thought, "toggle", thought.done ? "Undo" : "Done");
+            toggle.setAttribute("aria-pressed", String(thought.done));
+            if (!thought.done) {
+                const start = todoAction(thought, "start", "Start Focus");
+                start.disabled = state.sessionState !== "idle";
+                actions.append(start);
+            }
+            if (canUseStorage && (linked || !thought.done)) {
+                actions.append(todoAction(thought, "system", linked ? "Review System" : "Build a System"));
+            }
+            actions.append(toggle, todoAction(thought, "dismiss", "Dismiss"));
+        } else {
+            const dismissButton = document.createElement("button");
+            dismissButton.type = "button";
+            dismissButton.className = "text-action parking-dismiss";
+            dismissButton.dataset.parkingAction = "dismiss";
+            dismissButton.dataset.parkingIndex = String(index);
+            dismissButton.textContent = "Dismiss";
+            actions.append(dismissButton);
+        }
         item.append(copy, actions);
         elements.parkingLotList.append(item);
     });
+}
+
+function todoAction(task, action, label) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = action === "dismiss" ? "text-action parking-dismiss" : "text-action";
+    button.dataset.parkingAction = action;
+    button.dataset.todoId = task.id;
+    button.textContent = label;
+    return button;
 }
 
 function getSessionStatusLabel() {
@@ -1582,13 +2185,13 @@ function getTimerNote() {
     if (state.sessionState === "paused") {
         const descriptor = getCurrentEnvironmentDescriptor();
         return descriptor.provider === "spotify"
-            ? "Timer paused. Spotify playback was stopped by reloading its player; restart it there after you resume."
+            ? "Timer paused. The Spotify player returns when you resume."
+            : descriptor.provider === "youtube"
+                ? "Timer paused. Pause YouTube separately if it is playing."
             : "Timer and study audio are paused. Press Resume when you are ready.";
     }
 
-    return state.systemTask
-        ? `System action: ${state.systemTask}`
-        : "Start a focus block and let the clock run while you work.";
+    return "Start a focus block and let the clock run while you work.";
 }
 
 function getWelcomeMessage() {
@@ -1609,10 +2212,10 @@ function getWelcomeMessage() {
 
 function getHeroPurpose() {
     if (state.settings.showHints) {
-        return "A hand-drawn focus system that tracks distractions, adapts session length, and helps your pet grow with consistency.";
+        return "Start a focus session or work through a plan one step at a time. Friction adjusts your session length and tracks the progress that helps your pet grow.";
     }
 
-    return "Adaptive focus support with cleaner sessions, pet progression, and fewer surprises.";
+    return "Use a focus timer, track your sessions, and build plans you can return to.";
 }
 
 function getPetAppearance() {
@@ -1620,40 +2223,22 @@ function getPetAppearance() {
 }
 
 function getPetMood() {
-    const distractionTrigger = state.petStressDistractions >= CONFIG.petSadDistractionThreshold;
-    const failureTrigger = state.petStressFailures >= CONFIG.petSadFailureThreshold;
+    const isSad = state.petStressed && state.petLevel <= 3;
+    return { key: isSad ? "sad" : "steady", label: isSad ? "Stressed" : "", isSad };
+}
 
-    if (!distractionTrigger && !failureTrigger) {
-        return {
-            key: "steady",
-            label: "",
-            isSad: false,
-            reason: ""
-        };
-    }
-
-    const reason = failureTrigger
-        ? `Four unrecovered failed sessions made your pet feel wobbly`
-        : `Nine unrecovered distractions filled the distraction bar three times`;
-
-    return {
-        key: "sad",
-        label: "Small sad",
-        isSad: true,
-        reason
-    };
+function getPetPenaltyNote() {
+    const distractions = Math.max(CONFIG.petSadDistractionThreshold - state.petStressDistractions, 0);
+    const failures = Math.max(CONFIG.petSadFailureThreshold - state.petStressFailures, 0);
+    const consequence = state.petLevel > 3 || (state.petStressed && state.petLevel > 1)
+        ? `drops to Level ${state.petLevel - 1} in its normal form`
+        : state.petStressed ? "stays in its stressed Baby form" : "enters its stressed form";
+    return `After ${distractions} more distraction${distractions === 1 ? "" : "s"} or ${failures} more failed session${failures === 1 ? "" : "s"} from kept sessions, your pet ${consequence}.`;
 }
 
 function getPetStageFromLevel(levelNumber) {
-    if (levelNumber <= 1) {
-        return { key: "baby", label: "Baby" };
-    }
-
-    if (levelNumber === 2) {
-        return { key: "teen", label: "Teen" };
-    }
-
-    return { key: "adult", label: "Adult" };
+    const key = petStage(levelNumber);
+    return { key, label: key === "full" ? "Full Potential" : key[0].toUpperCase() + key.slice(1) };
 }
 
 function renderPetLevelCards() {
@@ -1663,11 +2248,13 @@ function renderPetLevelCards() {
     const cardMarkup = [
         { key: "baby", label: "Level 1", title: `Baby ${petAppearance.emoji}`, body: "The first tiny version of your focus buddy. It appears when the habit is just getting started." },
         { key: "teen", label: "Level 2", title: `Teen ${petAppearance.emoji}`, body: "A scrappier middle stage that shows your rhythm is getting more reliable." },
-        { key: "adult", label: "Level 3", title: `Adult ${petAppearance.emoji}`, body: "A full-grown companion that reflects stronger consistency and calmer sessions." }
-    ].map((entry, index) => `
-        <article class="level-card wobble-md ${Math.min(state.petLevel, 3) - 1 === index ? "is-current" : ""}">
+        { key: "adult", label: "Level 3", title: `Adult ${petAppearance.emoji}`, body: "A full-grown companion that reflects stronger consistency and calmer sessions." },
+        { key: "evolved", label: "Level 4", title: `Evolved ${petAppearance.emoji}`, body: "Keep 10 clean completions over at least five different days." },
+        { key: "full", label: "Level 5", title: `Full Potential ${petAppearance.emoji}`, body: "Keep 20 clean completions over at least ten different days." }
+    ].map(entry => `
+        <article class="level-card wobble-md ${currentStage.key === entry.key && !petMood.isSad ? "is-current" : ""}">
             <div class="level-card-head">
-                <div class="level-sketch" data-pet="${state.settings.petAppearance}">${getPetSketchMarkup(state.settings.petAppearance, entry.key)}</div>
+                <div class="level-sketch" data-pet="${state.settings.petAppearance}">${petArtwork(state.settings.petAppearance, entry.key)}</div>
                 <div>
                     <span class="mini-label">${entry.label}</span>
                     <strong>${entry.title}</strong>
@@ -1677,22 +2264,18 @@ function renderPetLevelCards() {
         </article>
     `).join("");
 
-    const sadDistractionsLeft = Math.max(CONFIG.petSadDistractionThreshold - state.petStressDistractions, 0);
-    const sadFailuresLeft = Math.max(CONFIG.petSadFailureThreshold - state.petStressFailures, 0);
-    const moodCardMarkup = `
+    const moodCardMarkup = state.petLevel <= 3 ? `
         <article class="level-card stress-form-card ${petMood.isSad ? "is-current" : "is-locked"} wobble-md">
             <div class="level-card-head">
-                <div class="level-sketch" data-pet="${state.settings.petAppearance}">${getPetSketchMarkup(state.settings.petAppearance, currentStage.key, "sad")}</div>
+                <div class="level-sketch" data-pet="${state.settings.petAppearance}">${petArtwork(state.settings.petAppearance, currentStage.key, "sad")}</div>
                 <div>
                     <span class="mini-label">${petMood.isSad ? "Stress Form Active" : "Stress Form"}</span>
-                    <strong>Small Sad ${petAppearance.emoji}</strong>
+                    <strong>Stressed ${currentStage.label} ${petAppearance.emoji}</strong>
                 </div>
             </div>
-            <p>${petMood.isSad
-                ? `${petMood.reason}. This smaller sketch version stays visible so you know the pet needs gentler sessions.`
-                : `Every pet has a small sad sketch form. It unlocks after ${sadDistractionsLeft} more distraction${sadDistractionsLeft === 1 ? "" : "s"} or ${sadFailuresLeft} more failed session${sadFailuresLeft === 1 ? "" : "s"}.`}</p>
+            <p>Keep a clean completion to return to the normal form at this level.</p>
         </article>
-    `;
+    ` : "";
 
     elements.petLevels.innerHTML = `${cardMarkup}${moodCardMarkup}`;
 }
@@ -1702,320 +2285,6 @@ function renderTrackOptions(environmentKey) {
         const isActive = state.focusEnvironment.selected === environmentKey && state.focusEnvironment.selectedTrackId === track.id;
         return `<option value="${track.id}" ${isActive ? "selected" : ""}>${track.label}</option>`;
     }).join("");
-}
-
-function getLegacyPetSketchMarkup(petKey, stage = "baby", mood = "steady") {
-    const sketches = {
-        dragon: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="${stage === "baby" ? "M52 136 C56 100, 80 72, 112 72 C142 72, 156 94, 150 126 C144 152, 120 166, 96 164 C72 162, 54 150, 52 136Z" : stage === "teen" ? "M46 132 C50 92, 78 58, 114 60 C148 62, 162 88, 156 124 C150 154, 124 170, 96 168 C68 166, 48 152, 46 132Z" : "M42 132 C45 88, 74 52, 118 56 C150 58, 166 86, 160 122 C154 152, 126 170, 96 168 C66 166, 46 152, 42 132Z"}" />
-                <path d="M86 62 L72 34 L97 52" />
-                <path d="M124 62 L146 36 L135 62" />
-                <circle cx="86" cy="108" r="5" />
-                <circle cx="122" cy="108" r="5" />
-                <path d="M88 134 C101 142, 115 142, 126 132" />
-                <path d="M153 112 C170 108, 176 126, 162 136" />
-                ${stage === "teen" ? '<path d="M70 84 Q98 66 128 84" />' : ""}
-                ${stage === "adult" ? '<path d="M64 78 L138 78" /><path d="M102 48 L112 32 L122 48" />' : ""}
-            </svg>`,
-        dog: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="${stage === "baby" ? "M64 132 C64 96, 82 74, 102 74 C124 74, 140 98, 140 130 C140 154, 122 168, 102 168 C80 168, 64 154, 64 132Z" : stage === "teen" ? "M56 128 C58 88, 82 62, 104 62 C132 62, 148 92, 146 128 C144 156, 126 170, 102 170 C76 170, 56 154, 56 128Z" : "M52 126 C54 84, 80 56, 104 56 C138 56, 154 88, 152 126 C150 156, 128 172, 102 172 C72 172, 52 156, 52 126Z"}" />
-                <path d="M84 84 C64 78, 54 54, 62 38 C78 44, 88 58, 92 78" />
-                <path d="M120 84 C140 78, 150 54, 142 38 C126 44, 116 58, 112 78" />
-                <circle cx="88" cy="112" r="5" />
-                <circle cx="116" cy="112" r="5" />
-                <ellipse cx="102" cy="130" rx="20" ry="15" />
-                <circle cx="102" cy="126" r="4" />
-                <path d="M92 138 C96 144, 108 144, 112 138" />
-                <path d="M82 126 Q102 112 122 126" />
-                <path d="M86 148 Q102 156 118 148" />
-                <path d="M74 100 Q82 94 90 98" />
-                <path d="M114 98 Q122 94 130 100" />
-                ${stage === "teen" ? '<path d="M78 82 Q102 70 126 82" /><path d="M80 150 Q102 164 124 150" />' : ""}
-                ${stage === "adult" ? '<path d="M76 80 Q102 64 128 80" /><path d="M78 150 Q102 168 126 150" /><path d="M92 156 L112 156" />' : ""}
-            </svg>`,
-        cat: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="M48 128 C52 88, 74 60, 102 60 C132 60, 154 86, 154 126 C154 154, 130 170, 100 170 C68 170, 46 154, 48 128Z" />
-                <path d="M74 66 L62 36 L88 56" />
-                <path d="M126 66 L140 36 L112 56" />
-                <circle cx="84" cy="112" r="5" />
-                <circle cx="118" cy="112" r="5" />
-                <path d="M94 128 L102 136 L110 128" />
-                <line x1="52" y1="128" x2="82" y2="124" />
-                <line x1="52" y1="138" x2="80" y2="136" />
-                <line x1="148" y1="128" x2="118" y2="124" />
-                <line x1="148" y1="138" x2="120" y2="136" />
-                ${stage === "teen" ? '<path d="M78 82 Q102 70 126 82" />' : ""}
-                ${stage === "adult" ? '<path d="M72 80 L132 80" /><path d="M92 80 L96 62 L108 62 L112 80" />' : ""}
-            </svg>`,
-        chicken: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="M52 128 C52 86, 76 58, 110 58 C142 58, 160 82, 158 116 C156 148, 132 166, 102 166 C74 166, 52 150, 52 128Z" />
-                <path d="M88 52 C86 36, 102 30, 108 46" />
-                <path d="M100 50 C102 34, 118 36, 114 54" />
-                <path d="M112 54 C118 40, 132 46, 122 60" />
-                <circle cx="92" cy="110" r="5" />
-                <circle cx="122" cy="110" r="5" />
-                <path d="M133 124 L154 132 L136 140 Z" />
-                <path d="M86 140 C98 146, 110 146, 120 140" />
-                ${stage === "teen" ? '<path d="M78 82 Q102 68 126 82" />' : ""}
-                ${stage === "adult" ? '<path d="M76 80 L128 80" /><path d="M90 80 L94 62 L110 62 L114 80" />' : ""}
-            </svg>`,
-        phoenix: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="${stage === "baby" ? "M62 134 C66 100, 84 78, 104 78 C126 78, 142 100, 140 132 C138 154, 122 170, 102 170 C80 170, 62 154, 62 134Z" : stage === "teen" ? "M54 130 C58 92, 80 66, 106 66 C136 66, 150 94, 148 128 C146 156, 124 172, 100 172 C74 172, 54 154, 54 130Z" : "M48 126 C52 84, 78 56, 106 56 C140 56, 156 86, 154 124 C152 154, 126 174, 100 174 C70 174, 48 154, 48 126Z"}" />
-                <path d="M86 82 C80 58, 92 42, 102 54 C104 38, 118 28, 124 48 C134 38, 148 44, 142 64" />
-                <path d="M72 118 C54 108, 48 88, 64 82 C76 80, 88 90, 92 104" />
-                <path d="M130 118 C148 108, 154 88, 138 82 C126 80, 114 90, 110 104" />
-                <circle cx="88" cy="112" r="5" />
-                <circle cx="118" cy="112" r="5" />
-                <path d="M98 124 L112 124 L104 132 Z" />
-                <path d="M90 138 C98 146, 110 146, 118 138" />
-                <path d="M98 154 C92 166, 82 170, 74 166" />
-                <path d="M106 154 C114 166, 126 170, 136 164" />
-                ${stage === "teen" ? '<path d="M78 82 Q104 64 130 82" /><path d="M82 150 Q104 160 126 150" />' : ""}
-                ${stage === "adult" ? '<path d="M72 80 Q104 54 136 80" /><path d="M76 146 Q104 166 132 146" /><path d="M100 52 L104 36 L110 52" />' : ""}
-            </svg>`,
-        owl: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="${stage === "baby" ? "M68 142 C68 108, 82 86, 102 86 C122 86, 136 108, 136 142 C136 156, 122 166, 102 166 C82 166, 68 156, 68 142Z" : stage === "teen" ? "M60 138 C60 98, 78 70, 102 70 C126 70, 144 98, 144 138 C144 156, 128 170, 102 170 C76 170, 60 156, 60 138Z" : "M54 136 C54 90, 76 58, 102 58 C128 58, 150 90, 150 136 C150 158, 130 174, 102 174 C74 174, 54 158, 54 136Z"}" />
-                <circle cx="82" cy="112" r="${stage === "baby" ? "12" : "16"}" />
-                <circle cx="122" cy="112" r="${stage === "baby" ? "12" : "16"}" />
-                <circle cx="82" cy="112" r="4" />
-                <circle cx="122" cy="112" r="4" />
-                <path d="M98 132 L102 138 L106 132" />
-                <path d="M72 74 L82 60 L92 74" />
-                <path d="M112 74 L122 60 L132 74" />
-                ${stage === "teen" ? '<path d="M72 82 Q102 56 132 82" /><path d="M78 78 L86 66" /><path d="M126 78 L118 66" />' : ""}
-                ${stage === "adult" ? '<path d="M70 78 L134 78" /><path d="M84 78 L88 58 L116 58 L120 78" /><path d="M92 140 L112 140" /><path d="M102 140 L102 154" />' : ""}
-            </svg>`,
-        fox: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="M48 128 C54 90, 76 60, 102 60 C130 60, 150 90, 152 126 C154 152, 130 166, 102 168 C76 170, 50 154, 48 128Z" />
-                <path d="M72 68 L54 36 L86 56" />
-                <path d="M128 68 L148 38 L116 56" />
-                <circle cx="84" cy="110" r="5" />
-                <circle cx="118" cy="110" r="5" />
-                <path d="M92 130 C102 140, 114 140, 124 130" />
-                ${stage === "teen" ? '<path d="M76 82 Q102 68 128 82" />' : ""}
-                ${stage === "adult" ? '<path d="M72 78 L132 78" /><path d="M92 78 L96 60 L108 60 L112 78" />' : ""}
-            </svg>`,
-        wolf: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="M46 130 C52 90, 74 58, 102 58 C132 58, 152 90, 154 128 C156 154, 132 170, 102 170 C72 170, 48 154, 46 130Z" />
-                <path d="M70 64 L54 34 L84 56" />
-                <path d="M132 64 L150 34 L120 56" />
-                <circle cx="84" cy="112" r="5" />
-                <circle cx="118" cy="112" r="5" />
-                <path d="M92 136 C101 144, 112 144, 122 136" />
-                <path d="M100 128 L110 128" />
-                ${stage === "teen" ? '<path d="M74 82 Q102 66 130 82" />' : ""}
-                ${stage === "adult" ? '<path d="M70 78 L136 78" /><path d="M90 78 L94 58 L110 58 L114 78" />' : ""}
-            </svg>`,
-        bunny: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="M56 132 C56 92, 76 64, 102 64 C130 64, 146 92, 146 130 C146 156, 128 170, 102 170 C76 170, 56 156, 56 132Z" />
-                <path d="M80 66 C72 22, 98 14, 98 58" />
-                <path d="M122 66 C128 22, 154 18, 130 60" />
-                <circle cx="84" cy="114" r="5" />
-                <circle cx="118" cy="114" r="5" />
-                <path d="M96 130 L102 136 L108 130" />
-                ${stage === "teen" ? '<path d="M76 86 Q102 72 126 86" />' : ""}
-                ${stage === "adult" ? '<path d="M74 82 L130 82" /><path d="M92 82 L96 64 L108 64 L112 82" />' : ""}
-            </svg>`,
-        turtle: `
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-                <path d="${stage === "baby" ? "M62 132 C66 108, 82 90, 102 90 C122 90, 138 108, 142 132 C144 150, 126 162, 102 162 C78 162, 60 150, 62 132Z" : stage === "teen" ? "M54 128 C58 98, 76 76, 102 76 C128 76, 146 98, 150 128 C152 150, 132 166, 102 166 C72 166, 52 150, 54 128Z" : "M48 124 C52 92, 74 70, 102 70 C130 70, 152 92, 156 124 C160 150, 134 166, 102 166 C70 166, 44 150, 48 124Z"}" />
-                <path d="M70 118 C82 106, 96 102, 110 104 C124 106, 136 114, 140 126" />
-                <circle cx="88" cy="118" r="4" />
-                <circle cx="118" cy="118" r="4" />
-                <path d="M94 138 C102 144, 110 144, 118 138" />
-                ${stage === "teen" ? '<path d="M78 90 Q102 74 126 90" />' : ""}
-                ${stage === "adult" ? '<path d="M72 86 L132 86" /><path d="M92 86 L96 68 L108 68 L112 86" />' : ""}
-            </svg>`
-    };
-
-    const sketchMarkup = sketches[petKey] || sketches.dragon;
-    return mood === "sad" ? getSadPetSketchMarkup(sketchMarkup) : sketchMarkup;
-}
-
-function getSadPetSketchMarkup(sketchMarkup) {
-    const petLines = sketchMarkup
-        .replace(/^\s*<svg[^>]*>/, "")
-        .replace(/<\/svg>\s*$/, "");
-
-    return `
-        <svg class="pet-sketch-sad" viewBox="0 0 200 200" aria-hidden="true">
-            <g class="pet-sketch-small" transform="translate(22 26) scale(0.78)">
-                ${petLines}
-                <path class="pet-sad-detail" d="M78 100 Q88 92 98 100" />
-                <path class="pet-sad-detail" d="M108 100 Q118 92 128 100" />
-                <path class="pet-sad-detail" d="M88 142 C98 132, 112 132, 122 142" />
-                <path class="pet-sad-detail" d="M132 116 C140 126, 130 136, 124 128 C122 124, 126 119, 132 116Z" />
-                <path class="pet-sad-detail" d="M70 166 C88 174, 120 174, 138 166" />
-            </g>
-            <path class="pet-sad-shadow" d="M62 170 C88 184, 132 184, 158 170" />
-        </svg>`;
-}
-
-function getPetSketchMarkup(petKey, stage = "baby", mood = "steady") {
-    const sketchMarkup = getStickerPetIconMarkup(petKey, stage);
-    return mood === "sad" ? getSadPetSketchMarkup(sketchMarkup) : sketchMarkup;
-}
-
-function getStickerPetIconMarkup(petKey, stage = "baby") {
-    const stageTransforms = {
-        baby: "translate(14 18) scale(0.82)",
-        teen: "translate(7 8) scale(0.93)",
-        adult: "translate(0 0) scale(1)"
-    };
-    const transform = stageTransforms[stage] || stageTransforms.baby;
-    const stageSpark = stage === "adult"
-        ? '<path class="pet-detail" d="M127 32 L133 20 L139 32" /><path class="pet-detail" d="M136 40 L150 38" />'
-        : stage === "teen"
-            ? '<path class="pet-detail" d="M131 31 L137 22 L142 32" />'
-            : "";
-    const collar = stage === "baby" ? "" : '<path class="pet-accent" d="M61 118 C75 127 99 127 115 118" />';
-    const icons = {
-        dragon: `
-            <path class="pet-accent" d="M46 108 C24 103 20 78 42 70 C55 66 66 78 68 96" />
-            <path class="pet-accent" d="M112 95 C140 88 149 111 127 124" />
-            <path class="pet-body" d="M38 105 C37 67 62 43 90 43 C120 43 137 66 134 98 C131 128 105 144 78 141 C54 139 39 126 38 105Z" />
-            <path class="pet-soft" d="M62 48 L50 19 L77 39" />
-            <path class="pet-soft" d="M105 48 L126 21 L116 52" />
-            <path class="pet-accent" d="M79 42 L88 23 L98 42" />
-            <path class="pet-accent" d="M91 43 L99 28 L108 45" />
-            <path class="pet-detail" d="M55 82 C63 74 75 72 84 79" />
-            <circle cx="68" cy="88" r="5" />
-            <circle cx="100" cy="88" r="5" />
-            <path class="pet-detail" d="M74 111 C84 119 99 119 109 109" />
-            ${stageSpark}
-        `,
-        dog: `
-            <path class="pet-body" d="M43 102 C43 68 63 43 84 43 C110 43 126 68 124 103 C122 130 103 145 79 143 C55 141 42 128 43 102Z" />
-            <path class="pet-accent" d="M64 57 C46 51 38 29 49 17 C65 25 73 39 73 56" />
-            <path class="pet-accent" d="M101 57 C119 51 126 29 115 17 C100 25 92 39 92 56" />
-            <ellipse class="pet-soft" cx="83" cy="105" rx="24" ry="17" />
-            <path class="pet-soft" d="M54 78 C63 68 75 67 82 76" />
-            <circle cx="68" cy="86" r="5" />
-            <circle cx="98" cy="86" r="5" />
-            <circle cx="83" cy="99" r="4" />
-            <path class="pet-detail" d="M72 114 C79 122 90 122 96 114" />
-            ${collar}
-        `,
-        cat: `
-            <path class="pet-body" d="M36 102 C40 64 62 38 82 38 C108 38 126 64 126 101 C126 126 104 142 80 142 C54 142 34 126 36 102Z" />
-            <path class="pet-soft" d="M58 45 L48 18 L74 38" />
-            <path class="pet-soft" d="M106 45 L118 18 L92 38" />
-            <path class="pet-accent" d="M61 69 C69 60 80 60 87 68" />
-            <path class="pet-accent" d="M104 69 C96 60 86 60 79 68" />
-            <circle cx="66" cy="86" r="5" />
-            <circle cx="96" cy="86" r="5" />
-            <path class="pet-detail" d="M74 104 L82 111 L90 104" />
-            <path class="pet-detail" d="M38 102 L65 99" />
-            <path class="pet-detail" d="M38 113 L64 111" />
-            <path class="pet-detail" d="M124 102 L99 99" />
-            <path class="pet-detail" d="M124 113 L100 111" />
-            ${collar}
-        `,
-        chicken: `
-            <path class="pet-body" d="M38 103 C39 64 62 38 90 39 C116 40 132 62 130 94 C128 124 105 141 78 139 C53 137 37 123 38 103Z" />
-            <path class="pet-accent" d="M70 38 C68 20 84 18 86 36" />
-            <path class="pet-accent" d="M84 36 C88 17 103 22 96 40" />
-            <path class="pet-accent" d="M104 42 C112 25 126 34 114 50" />
-            <path class="pet-accent" d="M106 95 L135 105 L108 116 Z" />
-            <path class="pet-soft" d="M54 107 C48 92 54 76 70 71" />
-            <path class="pet-detail" d="M75 139 L70 150" />
-            <path class="pet-detail" d="M91 139 L99 150" />
-            <circle cx="72" cy="84" r="5" />
-            <circle cx="98" cy="84" r="5" />
-            <path class="pet-detail" d="M68 112 C80 119 92 119 102 111" />
-            ${collar}
-        `,
-        phoenix: `
-            <path class="pet-soft" d="M59 97 C34 91 35 62 61 61 C74 61 82 75 82 91" />
-            <path class="pet-soft" d="M108 97 C134 91 132 62 107 61 C94 61 87 75 86 91" />
-            <path class="pet-body" d="M46 106 C50 68 70 45 90 45 C115 45 130 70 127 104 C124 130 103 145 78 142 C54 139 44 126 46 106Z" />
-            <path class="pet-accent" d="M68 48 C64 27 76 18 84 34 C88 18 104 16 105 38 C119 27 132 36 120 51" />
-            <path class="pet-accent" d="M75 138 C64 154 48 153 42 141" />
-            <path class="pet-accent" d="M91 140 C104 155 123 152 128 138" />
-            <circle cx="72" cy="86" r="5" />
-            <circle cx="98" cy="86" r="5" />
-            <path class="pet-detail" d="M76 111 C86 119 98 118 106 109" />
-        `,
-        owl: `
-            <path class="pet-body" d="M47 108 C47 68 63 43 82 43 C102 43 118 68 117 108 C117 129 102 143 82 143 C62 143 47 129 47 108Z" />
-            <path class="pet-accent" d="M57 49 L68 30 L80 49" />
-            <path class="pet-accent" d="M87 49 L99 30 L110 49" />
-            <circle class="pet-soft" cx="68" cy="84" r="16" />
-            <circle class="pet-soft" cx="96" cy="84" r="16" />
-            <circle cx="68" cy="84" r="5" />
-            <circle cx="96" cy="84" r="5" />
-            <path class="pet-detail" d="M78 108 L82 116 L87 108" />
-            <path class="pet-detail" d="M64 124 C75 132 91 132 102 124" />
-            ${stage === "adult" ? '<path class="pet-detail" d="M70 58 C78 52 88 52 96 58" />' : ""}
-        `,
-        fox: `
-            <path class="pet-accent" d="M120 107 C149 112 145 145 110 133" />
-            <path class="pet-body" d="M34 102 C42 62 62 38 82 38 C106 38 124 63 128 101 C131 125 105 141 80 142 C56 143 32 126 34 102Z" />
-            <path class="pet-accent" d="M58 46 L42 18 L76 38" />
-            <path class="pet-accent" d="M106 46 L124 20 L90 38" />
-            <path class="pet-soft" d="M61 112 C72 132 93 132 106 112 C92 121 75 121 61 112Z" />
-            <path class="pet-soft" d="M80 101 L91 101 L85 114 Z" />
-            <circle cx="66" cy="84" r="5" />
-            <circle cx="98" cy="84" r="5" />
-            <path class="pet-detail" d="M72 104 C82 113 94 113 104 104" />
-            ${collar}
-        `,
-        wolf: `
-            <path class="pet-body" d="M34 104 C40 62 62 36 82 36 C108 36 126 64 128 103 C130 128 106 143 80 143 C52 143 32 128 34 104Z" />
-            <path class="pet-accent" d="M57 44 L43 15 L75 38" />
-            <path class="pet-accent" d="M109 44 L125 15 L91 38" />
-            <path class="pet-accent" d="M48 69 C59 50 79 43 98 48" />
-            <path class="pet-soft" d="M64 115 C78 129 95 129 108 115" />
-            <path class="pet-soft" d="M79 101 L97 101 L88 115 Z" />
-            <circle cx="66" cy="86" r="5" />
-            <circle cx="98" cy="86" r="5" />
-            <path class="pet-detail" d="M72 106 L94 106" />
-            <path class="pet-detail" d="M76 118 C84 124 94 123 102 116" />
-            ${stage !== "baby" ? '<path class="pet-detail" d="M62 67 C76 58 94 58 108 67" />' : ""}
-        `,
-        bunny: `
-            <path class="pet-body" d="M42 104 C42 66 62 42 82 42 C107 42 121 67 121 103 C121 128 104 142 82 142 C58 142 42 128 42 104Z" />
-            <path class="pet-soft" d="M63 48 C54 9 82 7 82 42" />
-            <path class="pet-soft" d="M100 48 C109 9 134 12 108 44" />
-            <path class="pet-accent" d="M68 49 C64 23 77 20 78 44" />
-            <path class="pet-accent" d="M104 48 C111 24 123 24 110 45" />
-            <circle cx="68" cy="88" r="5" />
-            <circle cx="96" cy="88" r="5" />
-            <path class="pet-detail" d="M76 106 L82 113 L88 106" />
-            <path class="pet-detail" d="M70 122 C78 128 88 128 96 122" />
-            ${stage !== "baby" ? '<path class="pet-accent" d="M58 124 C50 134 36 130 40 118" />' : ""}
-        `,
-        turtle: `
-            <path class="pet-accent" d="M119 98 C141 94 146 116 127 123" />
-            <path class="pet-body" d="M36 102 C42 76 60 60 82 60 C104 60 122 76 128 102 C132 124 108 137 82 137 C56 137 32 124 36 102Z" />
-            <path class="pet-soft" d="M57 93 C68 77 90 75 107 93" />
-            <path class="pet-accent" d="M44 101 C24 96 22 116 38 122" />
-            <circle cx="68" cy="98" r="5" />
-            <circle cx="96" cy="98" r="5" />
-            <path class="pet-detail" d="M72 116 C82 123 92 123 102 116" />
-            <path class="pet-detail" d="M58 132 L48 146" />
-            <path class="pet-detail" d="M106 132 L116 146" />
-            <path class="pet-detail" d="M68 88 L78 103 L91 84 L103 103" />
-        `
-    };
-    const icon = icons[petKey] || icons.dragon;
-
-    return `
-        <svg class="pet-sketch-svg" viewBox="0 0 160 160" aria-hidden="true">
-            <path class="pet-sticker-shadow" d="M38 145 C58 154 108 154 130 144 C116 158 57 160 38 145Z" />
-            <g transform="${transform}">
-                ${icon}
-            </g>
-        </svg>`;
 }
 
 function getEnvironmentLabel(environmentKey) {
@@ -2043,175 +2312,59 @@ function getSelectedBuiltInTrack() {
 }
 
 function getCurrentEnvironmentDescriptor() {
-    if (state.focusEnvironment.selected === "custom") {
-        const customLink = state.focusEnvironment.customLink.trim();
-        if (!customLink) {
+    const { selected, customLink, isPlaying } = state.focusEnvironment;
+    const base = { provider: "none", embedUrl: "about:blank", canPause: false, canAdjustVolume: false };
+    if (selected === "custom") {
+        const link = parseStudyLink(customLink);
+        if (link?.provider === "spotify") {
+            const paused = state.sessionState === "paused";
+            const caption = paused
+                ? "Resume the Focus timer to restore the Spotify player."
+                : "Use Spotify’s player controls. If only previews are available, open Spotify and sign in there.";
             return {
-                environmentLabel: "Custom Link",
-                trackLabel: "No custom source saved",
-                title: "Custom source ready",
-                caption: "Paste a YouTube or Spotify link on the right to load it in the study box.",
-                typeLabel: "No media loaded",
-                selectedTypeLabel: "No media loaded",
-                provider: "none",
-                shell: "empty",
-                isGenerated: false,
-                embedUrl: "about:blank",
-                emptyMessage: "Choose a study source to load it here.",
-                canPause: false,
-                canAdjustVolume: false
+                ...base, environmentLabel: "Custom Link", trackLabel: "Spotify Playlist", title: "Spotify Playlist",
+                provider: "spotify", typeLabel: "Spotify embed", shell: "spotify-playlist", caption,
+                embedUrl: paused ? "about:blank" : `https://open.spotify.com/embed/playlist/${link.id}`
             };
         }
-
-        const youtubeData = extractYouTubeData(customLink);
-        if (youtubeData) {
-            const isPlaylist = youtubeData.type === "playlist";
-            const isMusic = youtubeData.app === "ytmusic";
-            const appName = isMusic ? "YouTube Music" : "YouTube";
-            const isRadioStylePlaylist = isMusic && isPlaylist && youtubeData.value.startsWith("RD");
-            const youtubeDescriptor = {
-                environmentLabel: "Custom Link",
-                trackLabel: isPlaylist ? `Custom ${appName} Playlist` : `Custom ${appName} Video`,
-                title: isPlaylist ? `Custom ${appName} Playlist` : `Custom ${appName} Video`,
-                caption: isPlaylist
-                    ? (isRadioStylePlaylist
-                        ? "This YouTube Music radio-style playlist is saved, but YouTube usually blocks these from playing inside embeds. Use Open Source for the full playlist."
-                        : `Your ${appName} playlist is loaded in the study box so it feels closer to the actual app while you study.`)
-                    : "Your custom video is loaded inside Friction so you do not have to bounce to another tab.",
-                typeLabel: isPlaylist ? `${appName} playlist` : `${appName} video`,
-                selectedTypeLabel: isPlaylist ? `${appName} playlist` : `${appName} video`,
-                provider: "youtube",
-                shell: isPlaylist ? (isMusic ? "ytmusic-playlist" : "youtube-playlist") : "youtube-video",
-                isGenerated: false,
-                embedUrl: isRadioStylePlaylist || !canEmbedWebMedia() ? "about:blank" : buildCustomEmbedUrl(customLink),
-                emptyMessage: isRadioStylePlaylist
-                    ? "This YouTube Music radio playlist cannot be embedded here. Use Open Source for the full playlist."
-                    : canEmbedWebMedia()
-                        ? "Choose a study source to load it here."
-                        : "Run Friction through a local server to use the embedded player.",
-                canPause: !isRadioStylePlaylist,
-                canAdjustVolume: true
-            };
-
-            return youtubeDescriptor;
-        }
-
-        const spotifyData = extractSpotifyData(customLink);
-        if (spotifyData) {
-            const spotifyLabel = `Spotify ${capitalizeWord(spotifyData.type)}`;
+        if (link?.provider === "youtube") {
+            const provider = link.music ? "YouTube Music" : "YouTube";
+            const curated = curatedYouTubePlayback(link);
+            const title = curated ? "BBC Earth · Animal ASMR" : `${provider} ${link.type}`;
+            const caption = curated ? "This curated Nature playlist plays on its original YouTube channel."
+                : "Friction checks for YouTube’s Music category before opening this link on YouTube.";
             return {
-                environmentLabel: "Custom Link",
-                trackLabel: spotifyLabel,
-                title: spotifyLabel,
-                caption: "Spotify is embedded in a playlist-style holder. Use your own playlist for full playback; otherwise Spotify may only give a preview.",
-                typeLabel: "Spotify embed",
-                selectedTypeLabel: "Spotify embed",
-                provider: "spotify",
-                shell: spotifyData.type === "playlist" ? "spotify-playlist" : "spotify-track",
-                isGenerated: false,
-                embedUrl: canEmbedWebMedia() ? buildCustomEmbedUrl(customLink) : "about:blank",
-                emptyMessage: canEmbedWebMedia()
-                    ? "Choose a study source to load it here."
-                    : "Run Friction through a local server to use the embedded player.",
-                canPause: false,
-                canAdjustVolume: false
+                ...base, provider: "youtube", environmentLabel: "Custom Link", trackLabel: title, title,
+                typeLabel: "Plays on YouTube", shell: "external-media", caption
             };
         }
+        const caption = "Save a shareable Spotify playlist or a YouTube music link.";
+        return {
+            ...base, environmentLabel: "Custom Link", trackLabel: "No custom source", title: "Custom study media",
+            typeLabel: "No media loaded", shell: "empty", caption
+        };
     }
-
-    const environmentKey = state.focusEnvironment.selected === "custom" ? "nature" : state.focusEnvironment.selected;
     const track = getSelectedBuiltInTrack();
-    const youtubeData = track ? extractYouTubeData(track.url) : null;
-    const typeLabel = youtubeData?.app === "ytmusic"
-        ? (youtubeData?.type === "playlist" ? "YouTube Music playlist" : "YouTube Music video")
-        : (youtubeData?.type === "playlist" ? "YouTube playlist" : "YouTube video");
-    const canEmbed = canEmbedWebMedia();
-    const builtInDescriptor = {
-        environmentLabel: getEnvironmentLabel(environmentKey),
-        trackLabel: track?.label || "No track selected",
-        title: track?.label || "No track selected",
-        caption: track
-            ? `${track.label} is loaded from the built-in study library.`
-            : "Pick a built-in source to load it in the study box.",
-        typeLabel,
-        selectedTypeLabel: typeLabel,
-        provider: "youtube",
-        shell: youtubeData?.app === "ytmusic"
-            ? "ytmusic-playlist"
-            : (youtubeData?.type === "playlist" ? "youtube-playlist" : "youtube-video"),
-        isGenerated: false,
-        embedUrl: track && canEmbed ? buildCustomEmbedUrl(track.url) : "about:blank",
-        emptyMessage: track
-            ? (canEmbed
-                ? "Choose a study source to load it here."
-                : "Run Friction through a local server to use the embedded player. Use Open on YouTube for this source.")
-            : "Choose a study source to load it here.",
-        canPause: Boolean(track),
-        canAdjustVolume: Boolean(track)
+    return {
+        ...base, provider: "local", isGenerated: true, canPause: isPlaying, canAdjustVolume: true,
+        environmentLabel: getEnvironmentLabel(selected), trackLabel: track.label, title: track.label,
+        caption: "This sound is generated in Friction.", typeLabel: "Built-in audio", shell: "generated"
     };
-
-    return builtInDescriptor;
-}
-
-function canEmbedWebMedia() {
-    return window.location.protocol === "http:" || window.location.protocol === "https:";
 }
 
 function getSavedCustomSourceLabel() {
-    if (!state.focusEnvironment.customLink) {
-        return "No media loaded";
-    }
-
-    const youtubeData = extractYouTubeData(state.focusEnvironment.customLink);
-    if (youtubeData) {
-        const appName = youtubeData.app === "ytmusic" ? "YouTube Music" : "YouTube";
-        return youtubeData.type === "playlist" ? `${appName} playlist` : `${appName} video`;
-    }
-
-    const spotifyData = extractSpotifyData(state.focusEnvironment.customLink);
-    if (spotifyData) {
-        return "Spotify embed";
-    }
-
-    return "Embedded source";
+    const link = parseStudyLink(state.focusEnvironment.customLink);
+    if (!link) return "No media loaded";
+    if (link.provider === "spotify") return "Spotify playlist";
+    return `${link.music ? "YouTube Music" : "YouTube"} ${link.type}`;
 }
 
 function updateOutput(message) {
-    elements.output.textContent = message;
+    if (elements.output) elements.output.textContent = message;
 }
 
 function sanitizeCustomMediaLink(rawUrl) {
-    if (typeof rawUrl !== "string") {
-        return "";
-    }
-
-    const trimmed = rawUrl.trim().slice(0, 500);
-    if (!trimmed) {
-        return "";
-    }
-
-    const youtubeData = extractYouTubeData(trimmed);
-    if (youtubeData && youtubeData.type === "playlist" && isYouTubePlaylistPage(trimmed) && !youtubeData.value.startsWith("RD")) {
-        return getCanonicalYouTubeUrl(youtubeData);
-    }
-
-    const spotifyData = extractSpotifyData(trimmed);
-    if (spotifyData?.type === "playlist") {
-        return `https://open.spotify.com/playlist/${spotifyData.value}`;
-    }
-
-    return "";
-}
-
-function openTrustedMediaUrl(rawUrl) {
-    const safeUrl = sanitizeCustomMediaLink(rawUrl);
-    if (!safeUrl) {
-        updateOutput("That source link is not a supported YouTube or Spotify URL.");
-        render();
-        return;
-    }
-
-    window.open(safeUrl, "_blank", "noopener,noreferrer");
+    return parseStudyLink(rawUrl)?.url || "";
 }
 
 function saveAndRender() {
@@ -2233,7 +2386,8 @@ function detectStorageAvailability() {
 }
 
 function showStorageWarning() {
-    elements.storageToast.hidden = false;
+    const notice = elements.storageToast || document.getElementById("storageNotice");
+    if (notice) notice.hidden = false;
 }
 
 function initializeLocalStorageMode() {
@@ -2250,8 +2404,107 @@ function scheduleLocalSave() {
     // Kept as a no-op so older event handlers can keep using saveAndRender().
 }
 
-async function recordLocalSession() {
-    // Session history is already included in the local app state snapshot.
+function recordLocalSession({ result, durationMinutes, distractions, breaks, system, task }) {
+    const entry = { result, endedAt: Date.now(), minutes: durationMinutes, distractions, breaks, type: sessionType(system, task) };
+    if (task) {
+        entry.task = task;
+        if (result === "completed") {
+            const source = state.todoTasks.find(item => item.id === task.id);
+            entry.taskCredit = source ? "credited" : "unavailable";
+            if (source) source.done = true;
+        }
+    }
+    if (system) {
+        entry.system = system;
+        if (system.core && result === "completed") {
+            entry.systemCredit = "pending";
+            entry.creditId = crypto.randomUUID();
+        }
+    }
+    state.sessionHistory.unshift(entry);
+    return entry;
+}
+
+// Write the session first. If the checklist write fails, retry the pending credit on reopening Friction.
+function syncSystemSessionCredit(currentEntry) {
+    if (!canUseStorage) return null;
+    const pending = state.sessionHistory.filter(entry => entry.systemCredit === "pending");
+    if (!pending.length && !currentEntry?.system) return null;
+    try {
+        const builder = JSON.parse(localStorage.getItem(SYSTEM_BUILDER_STORAGE_KEY) || "{}");
+        const systems = Array.isArray(builder?.systems) ? builder.systems : [];
+        const pendingIds = new Set(pending.map(entry => entry.creditId));
+        let changed = false;
+        const resolutions = pending.map(entry => {
+            const { id, action, cycle } = entry.system;
+            const system = systems.find(item => String(item?.id) === id);
+            if (!system) return { credit: "unavailable" };
+            const receipts = readCreditReceipts(system);
+            if (Object.hasOwn(receipts, entry.creditId)) {
+                return { credit: "credited", finished: receipts[entry.creditId] };
+            }
+            const history = readSystemStatusHistory(system);
+            if (getSystemStatus(system, history) !== "in-progress"
+                || (cycle !== undefined && (history[0]?.at ?? 0) !== cycle)) return { credit: "unavailable" };
+            const { actions, completed } = getSystemChecklist(system);
+            if (!actions.includes(action)) return { credit: "unavailable" };
+
+            system.completedActions = completed.includes(action) ? completed : [...completed, action];
+            system.updatedAt = Date.now();
+            const finished = finishSystemIfReady(system);
+            // Keep receipts for entries still pending in Focus storage, including this write.
+            system.creditReceipts = Object.fromEntries(Object.entries(receipts).filter(([id]) => pendingIds.has(id)));
+            system.creditReceipts[entry.creditId] = finished;
+            changed = true;
+            return { credit: "credited", finished };
+        });
+        if (changed) localStorage.setItem(SYSTEM_BUILDER_STORAGE_KEY, JSON.stringify(builder));
+        if (pending.length) {
+            applyFinishedTodoSystems(state.todoTasks, systems);
+            pending.forEach((entry, index) => {
+                const { credit, finished } = resolutions[index];
+                entry.systemCredit = credit;
+                if (finished) entry.systemFinished = true;
+                delete entry.creditId;
+            });
+            persistState();
+            if (changed) window.dispatchEvent(new Event("friction-system-checklist-updated"));
+            if (isFocusPage) renderSessionHistory();
+        }
+        const currentSystem = systems.find(item => String(item?.id) === currentEntry?.system?.id);
+        return currentSystem ? getSystemChecklist(currentSystem) : null;
+    } catch (error) {
+        console.warn("Unable to update the System Builder checklist.", error);
+        showStorageWarning();
+        return null;
+    }
+}
+
+function showSessionCompletion(entry, checklist, temporary) {
+    const title = entry.systemFinished ? "System completed!" : "Nice work, session completed!";
+    let detail = temporary ? "Saved for this tab." : "Saved in Previous Sessions.";
+    if (entry.system) {
+        detail = `${entry.system.name} · ${entry.system.action}`;
+        if (entry.systemCredit === "pending") detail += " · Checklist update pending";
+        else if (entry.systemCredit === "unavailable") detail += " · Checklist credit unavailable";
+        else if (checklist) detail += ` · ${checklist.completed.length} of ${checklist.actions.length} actions done`;
+    }
+    if (entry.task) {
+        detail = `${entry.task.text} · ${entry.taskCredit === "credited" ? "Task marked done" : "Task no longer available"}`;
+        if (temporary) detail += " · This tab only";
+    }
+    completionPopup.querySelector("[data-success-title]").textContent = title;
+    completionPopup.querySelector("[data-success-detail]").textContent = detail;
+    const link = completionPopup.querySelector("[data-success-review]");
+    link.hidden = !entry.systemFinished;
+    if (entry.systemFinished) link.href = isFocusPage ? `#review-${entry.system.id}` : `friction_html.html#review-${entry.system.id}`;
+    completionPopup.hidden = false;
+    completionAnnouncement.textContent = `${title} ${detail}`;
+}
+
+export function dismissCompletion() {
+    completionPopup.hidden = true;
+    completionAnnouncement.textContent = "";
 }
 
 function signOutUser() {
@@ -2278,22 +2531,34 @@ function closeResetDataDialog() {
     elements.resetDataDialog.close();
 }
 
-function confirmLocalDataReset() {
+async function confirmLocalDataReset() {
     if (elements.resetDataInput.value !== "CLEAR") {
         updateOutput("Local data reset canceled. Nothing was deleted.");
         updateResetDataConfirmation();
         return;
     }
 
-    window.localStorage.removeItem(STORAGE_KEY);
-    window.localStorage.removeItem(SYSTEM_BUILDER_STORAGE_KEY);
-    window.location.reload();
+    elements.confirmResetDataBtn.disabled = true;
+    const clear = () => {
+        window.localStorage.removeItem(STORAGE_KEY);
+        window.localStorage.removeItem(SYSTEM_BUILDER_STORAGE_KEY);
+    };
+    try {
+        if (navigator.locks) await navigator.locks.request(SYSTEM_BUILDER_STORAGE_KEY, clear);
+        else clear();
+        window.location.reload();
+    } catch {
+        showStorageWarning();
+        updateResetDataConfirmation();
+    }
 }
 
 function getSessionSnapshot(result) {
     return {
         result,
-        durationMinutes: state.sessionDuration,
+        system: state.sessionSystem,
+        task: state.sessionTodo,
+        durationMinutes: state.sessionBaseline?.sessionDuration ?? state.sessionDuration,
         distractions: state.currentDistractionCount,
         breaks: state.currentBreakCount,
         startedAt: state.timerStartedAt ? new Date(state.timerStartedAt).toISOString() : null,
@@ -2417,6 +2682,14 @@ function selectBuiltInTrack(environmentKey, trackId) {
         return;
     }
 
+    if (elements.saveCustomLinkBtn.disabled) {
+        cancelPendingMediaSave();
+        setCustomMediaFeedback("");
+    }
+    if (state.focusEnvironment.selectedTrackId !== trackId) {
+        resumeLocalAudioAfterBreak = false;
+        state.resumeEnvironmentAfterBreak = false;
+    }
     state.focusEnvironment.selected = environmentKey;
     state.focusEnvironment.selectedTrackId = trackId;
     syncFocusEnvironment();
@@ -2424,98 +2697,145 @@ function selectBuiltInTrack(environmentKey, trackId) {
 }
 
 function playEnvironment() {
-    if (state.sessionState === "paused") {
-        updateOutput("Resume the focus session before restarting study audio.");
-        render();
-        return;
-    }
-
-    const descriptor = getCurrentEnvironmentDescriptor();
-    if (descriptor.embedUrl === "about:blank") {
-        updateOutput(descriptor.emptyMessage || "Pick a study source first or save a custom YouTube or Spotify link.");
-        render();
-        return;
-    }
-
+    if (state.sessionState === "paused" || !getCurrentEnvironmentDescriptor().isGenerated) return;
     state.focusEnvironment.isPlaying = true;
     syncFocusEnvironment();
-    requestEmbeddedPlay();
     saveAndRender();
 }
 
 function pauseEnvironment() {
-    const descriptor = getCurrentEnvironmentDescriptor();
-    if (!descriptor.canPause) {
-        updateOutput("This source keeps its own controls inside the embedded player.");
-        render();
-        return;
-    }
-
+    resumeLocalAudioAfterBreak = false;
     state.focusEnvironment.isPlaying = false;
-    requestEmbeddedPause();
-    saveAndRender();
-}
-
-function updateEnvironmentVolume(volumeValue) {
-    state.focusEnvironment.volume = Math.min(100, Math.max(0, Number(volumeValue) || 0));
-    applyEmbeddedVolume();
-    saveAndRender();
-}
-
-function saveCustomMediaLink() {
-    const value = elements.customMediaInput.value.trim();
-    if (!value) {
-        setCustomMediaFeedback("Paste a YouTube or Spotify playlist URL before saving.", "error");
-        updateOutput("Paste a YouTube or Spotify playlist URL before saving.");
-        render();
-        return;
-    }
-
-    const safeLink = sanitizeCustomMediaLink(value);
-    if (!safeLink) {
-        const youtubeData = extractYouTubeData(value);
-        const spotifyData = extractSpotifyData(value);
-        const message = youtubeData
-            ? "That is not a supported public YouTube playlist link. Open the playlist page and copy its /playlist URL. Regular videos and auto-mixes are blocked."
-            : spotifyData
-                ? "That Spotify link is not a playlist. Copy a Spotify playlist link instead."
-                : "Only YouTube playlist and Spotify playlist links are accepted. Other websites are blocked.";
-        setCustomMediaFeedback(message, "error");
-        updateOutput(message);
-        render();
-        return;
-    }
-
-    state.focusEnvironment.customLink = safeLink;
-    state.focusEnvironment.customMediaType = getCustomMediaType(safeLink);
-    state.focusEnvironment.selected = "custom";
-    setCustomMediaFeedback("Playlist saved. If it is private or restricted, its provider may refuse playback.", "success");
-    updateOutput("Custom study link saved.");
+    state.resumeEnvironmentAfterBreak = false;
     syncFocusEnvironment();
     saveAndRender();
 }
 
-function openCustomMediaLink() {
-    if (!state.focusEnvironment.customLink) {
-        updateOutput("No custom link saved yet.");
-        render();
+function stopStudyAudioForYouTube() {
+    if (state.focusEnvironment.isPlaying || state.resumeEnvironmentAfterBreak) {
+        pauseEnvironment();
+    } else if (getCurrentEnvironmentDescriptor().provider === "spotify") {
+        syncFocusEnvironment(true);
+    }
+}
+
+function updateEnvironmentVolume(volumeValue) {
+    state.focusEnvironment.volume = Math.min(100, Math.max(0, Number(volumeValue) || 0));
+    updateGeneratedEnvironmentVolume();
+    persistState();
+    elements.environmentVolumeValue.textContent = `${state.focusEnvironment.volume}%`;
+}
+
+async function saveCustomMediaLink() {
+    const source = parseStudyLink(elements.customMediaInput.value);
+    if (!source) {
+        setCustomMediaFeedback("Paste a shareable Spotify playlist or a public YouTube music video or playlist URL.", "error");
+        return;
+    }
+    const requestId = ++mediaSaveRequestId;
+    const curated = curatedYouTubePlayback(source);
+    elements.saveCustomLinkBtn.disabled = true;
+    try {
+        if (source.provider === "youtube" && !curated) {
+            setCustomMediaFeedback("Checking the Music category with YouTube…");
+            await checkYoutubeSource(source);
+        }
+        if (requestId !== mediaSaveRequestId) return;
+
+        mediaInputEdited = false;
+        resumeLocalAudioAfterBreak = false;
+        state.focusEnvironment.customLink = source.url;
+        state.focusEnvironment.customMediaType = source.provider === "spotify" ? "spotify" : source.type;
+        state.focusEnvironment.selected = "custom";
+        state.focusEnvironment.isPlaying = false;
+        state.resumeEnvironmentAfterBreak = false;
+        setCustomMediaFeedback(source.provider === "spotify"
+            ? "Spotify playlist saved. Use the Spotify player or open it in Spotify."
+            : curated ? "Curated playlist saved. Use Play on YouTube to listen."
+                : "Checked and saved. Use Check and open on YouTube to play it.", "success");
+        syncFocusEnvironment();
+        saveAndRender();
+    } catch (error) {
+        if (requestId === mediaSaveRequestId) setCustomMediaFeedback(error.message, "error");
+    } finally {
+        if (requestId === mediaSaveRequestId) elements.saveCustomLinkBtn.disabled = false;
+    }
+}
+
+async function checkYoutubeSource(source) {
+    const params = new URLSearchParams({ id: source.id, type: source.type });
+    const response = await fetch(`/api/validate-playlist?${params}`, {
+        headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(25_000)
+    }).catch(() => { throw new Error("YouTube checking is unavailable. Try again later."); });
+    const result = await response.json().catch(() => null);
+    if (result?.code === "not_configured") {
+        throw new Error("Custom YouTube checking is unavailable because this server has no YouTube Data API key. Use a curated YouTube pick in Music Choices for now.");
+    }
+    if (!response.ok || !result?.ok) {
+        throw new Error(typeof result?.message === "string"
+            ? result.message.slice(0, 200) : "YouTube checking is unavailable. Try again later.");
+    }
+    const matchingId = source.type === "video" ? result.videoId : result.playlistId;
+    if (matchingId !== source.id) throw new Error("YouTube checking returned an invalid result. Try again later.");
+}
+
+async function openCustomMediaLink() {
+    const source = parseStudyLink(state.focusEnvironment.customLink);
+    if (!source) return;
+    if (source.provider === "spotify") {
+        window.open(source.url, "_blank", "noopener,noreferrer");
+        if (state.focusEnvironment.isPlaying || state.resumeEnvironmentAfterBreak) pauseEnvironment();
         return;
     }
 
-    openTrustedMediaUrl(state.focusEnvironment.customLink);
+    const curated = curatedYouTubePlayback(source);
+    if (curated) {
+        stopStudyAudioForYouTube();
+        window.open(curated, "_blank", "noopener,noreferrer");
+        return;
+    }
+
+    // Reserve the tab inside the click gesture, then navigate only after the check.
+    const playbackTab = window.open("about:blank", "_blank");
+    if (!playbackTab) {
+        setCustomMediaFeedback("Allow pop-ups for Friction and try opening the YouTube link again.", "error");
+        return;
+    }
+    playbackTab.opener = null;
+    playbackTab.document.title = "Checking music link";
+    playbackTab.document.body.textContent = "Friction is checking this music link with YouTube.";
+    setCustomMediaFeedback("Rechecking this link with YouTube…");
+    try {
+        await checkYoutubeSource(source);
+        if (playbackTab.closed || state.focusEnvironment.customLink !== source.url) {
+            playbackTab.close();
+            return;
+        }
+        stopStudyAudioForYouTube();
+        playbackTab.location.replace(source.url);
+        setCustomMediaFeedback("Checked and opened on YouTube.", "success");
+    } catch (error) {
+        playbackTab.close();
+        setCustomMediaFeedback(error.message, "error");
+    }
+}
+
+function cancelPendingMediaSave() {
+    mediaSaveRequestId += 1;
+    elements.saveCustomLinkBtn.disabled = false;
 }
 
 function removeCustomMediaLink() {
+    cancelPendingMediaSave();
+    mediaInputEdited = false;
     state.focusEnvironment.customLink = "";
     state.focusEnvironment.customMediaType = "playlist";
-    state.focusEnvironment.isPlaying = false;
     if (state.focusEnvironment.selected === "custom") {
         state.focusEnvironment.selected = "nature";
         state.focusEnvironment.selectedTrackId = getDefaultTrackIdForEnvironment("nature");
     }
     syncFocusEnvironment();
-    updateOutput("Custom study link removed.");
-    setCustomMediaFeedback("Playlist removed.");
+    setCustomMediaFeedback("Custom link removed.");
     saveAndRender();
 }
 
@@ -2553,117 +2873,6 @@ function applyThemeSettings() {
 
 function normalizeColorValue(colorValue) {
     return /^#[0-9a-fA-F]{6}$/.test(colorValue) ? colorValue : "#fdfbf7";
-}
-
-function playMotivationSong() {
-    const context = getOrCreateAudioContext();
-    if (!context) {
-        updateOutput("Motivation music is not supported in this browser.");
-        render();
-        return;
-    }
-
-    stopMotivationSong({ silent: true });
-    const voiceProfile = getPetVoiceProfile();
-    const masterGain = context.createGain();
-    masterGain.gain.value = 0.07;
-    masterGain.connect(context.destination);
-    motivationSongNodes.push(masterGain);
-    motivationStepIndex = 0;
-
-    playMotivationSongStep(context, masterGain, voiceProfile.scale);
-    motivationSongTimer = window.setInterval(() => {
-        playMotivationSongStep(context, masterGain, voiceProfile.scale);
-    }, 430);
-
-    state.motivation.songPlaying = true;
-    updateOutput("Motivation song playing behind your pet's speech.");
-    persistState();
-    renderMotivation();
-}
-
-function playMotivationSongStep(context, destination, scale) {
-    const now = context.currentTime;
-    const note = scale[motivationStepIndex % scale.length] * (motivationStepIndex % 8 === 7 ? 2 : 1);
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = motivationStepIndex % 3 === 0 ? "triangle" : "sine";
-    oscillator.frequency.value = note;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.45, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
-    oscillator.connect(gain);
-    gain.connect(destination);
-    oscillator.start(now);
-    oscillator.stop(now + 0.34);
-    oscillator.onended = () => {
-        try {
-            oscillator.disconnect();
-            gain.disconnect();
-        } catch (error) {
-            console.warn("Unable to clean up motivation note.", error);
-        }
-    };
-    motivationSongNodes.push(oscillator, gain);
-
-    if (motivationStepIndex % 4 === 0) {
-        playMotivationKick(context, destination);
-    }
-
-    motivationStepIndex += 1;
-}
-
-function playMotivationKick(context, destination) {
-    const now = context.currentTime;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(82, now);
-    oscillator.frequency.exponentialRampToValueAtTime(42, now + 0.18);
-    gain.gain.setValueAtTime(0.35, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
-    oscillator.connect(gain);
-    gain.connect(destination);
-    oscillator.start(now);
-    oscillator.stop(now + 0.22);
-    oscillator.onended = () => {
-        try {
-            oscillator.disconnect();
-            gain.disconnect();
-        } catch (error) {
-            console.warn("Unable to clean up motivation kick.", error);
-        }
-    };
-    motivationSongNodes.push(oscillator, gain);
-}
-
-function stopMotivationSong({ silent = false } = {}) {
-    if (motivationSongTimer !== null) {
-        window.clearInterval(motivationSongTimer);
-        motivationSongTimer = null;
-    }
-
-    motivationSongNodes.forEach((node) => {
-        try {
-            if (node.stop) {
-                node.stop();
-            }
-            if (node.disconnect) {
-                node.disconnect();
-            }
-        } catch (error) {
-            console.warn("Unable to stop motivation sound node.", error);
-        }
-    });
-    motivationSongNodes = [];
-    motivationStepIndex = 0;
-    state.motivation.songPlaying = false;
-    persistState();
-
-    if (!silent) {
-        updateOutput("Motivation song stopped.");
-        renderMotivation();
-    }
 }
 
 function getOrCreateAudioContext() {
@@ -2708,49 +2917,25 @@ function syncSoundMode() {
 }
 
 function syncFocusEnvironment(forceReload = false) {
+    if (!isFocusPage) return;
     const descriptor = getCurrentEnvironmentDescriptor();
-    const embedUrl = descriptor.embedUrl;
-    const needsMediaFallback = focusEmbedFailed || (descriptor.provider === "youtube" && embedUrl === "about:blank");
-
-    if (forceReload || lastFocusEmbedUrl !== embedUrl) {
-        focusEmbedFailed = false;
-        elements.focusMediaFrame.src = embedUrl;
-        lastFocusEmbedUrl = embedUrl;
-    }
-
-    elements.focusMediaFrame.dataset.provider = descriptor.provider;
-    elements.focusMediaStage.dataset.shell = descriptor.shell || "empty";
-    elements.focusMediaEmpty.textContent = descriptor.emptyMessage || "Choose a study source to load it here.";
-    elements.focusMediaFrame.hidden = embedUrl === "about:blank" || focusEmbedFailed;
-    elements.focusMediaEmpty.hidden = embedUrl !== "about:blank" || needsMediaFallback;
-    elements.focusMediaFallback.hidden = !needsMediaFallback;
-    elements.focusGeneratedVisual.hidden = true;
-
-    if (embedUrl !== "about:blank" && lastFocusEmbedUrl === embedUrl) {
-        applyEmbeddedVolume();
-        if (state.focusEnvironment.isPlaying) {
-            requestEmbeddedPlay();
+    if (forceReload || lastFocusEmbedUrl !== descriptor.embedUrl) {
+        const frame = elements.focusMediaFrame;
+        if (descriptor.provider === "spotify" && descriptor.embedUrl !== "about:blank") {
+            frame.setAttribute("allow", "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture");
+            frame.setAttribute("allowfullscreen", "");
         } else {
-            requestEmbeddedPause();
+            frame.removeAttribute("allow");
+            frame.removeAttribute("allowfullscreen");
         }
+        frame.src = descriptor.embedUrl;
+        lastFocusEmbedUrl = descriptor.embedUrl;
     }
-}
-
-function handleFocusMediaFrameLoad() {
-    const descriptor = getCurrentEnvironmentDescriptor();
-    elements.focusMediaFrame.dataset.provider = descriptor.provider;
-    applyEmbeddedVolume();
-    if (state.focusEnvironment.isPlaying) {
-        requestEmbeddedPlay();
+    if (!descriptor.isGenerated || !state.focusEnvironment.isPlaying || state.sessionState === "paused") {
+        stopGeneratedEnvironment();
+    } else if (forceReload || activeGeneratedTrackId !== state.focusEnvironment.selectedTrackId) {
+        startGeneratedEnvironment();
     }
-}
-
-function getFocusSourceUrl() {
-    if (state.focusEnvironment.selected === "custom") {
-        return state.focusEnvironment.customLink.trim();
-    }
-
-    return getSelectedBuiltInTrack()?.url || "";
 }
 
 function initializeSketchBackground() {
@@ -3014,40 +3199,6 @@ function drawSketchBackground(time) {
     }
 }
 
-function requestEmbeddedPlay() {
-    const descriptor = getCurrentEnvironmentDescriptor();
-    if (descriptor.provider === "youtube") {
-        sendYouTubeCommand("playVideo");
-    }
-}
-
-function requestEmbeddedPause() {
-    const descriptor = getCurrentEnvironmentDescriptor();
-    if (descriptor.provider === "youtube") {
-        sendYouTubeCommand("pauseVideo");
-    }
-}
-
-function applyEmbeddedVolume() {
-    const descriptor = getCurrentEnvironmentDescriptor();
-    if (descriptor.provider === "youtube") {
-        sendYouTubeCommand("setVolume", [state.focusEnvironment.volume]);
-    }
-}
-
-function sendYouTubeCommand(commandName, args = []) {
-    const frameWindow = elements.focusMediaFrame.contentWindow;
-    if (!frameWindow || lastFocusEmbedUrl === "about:blank") {
-        return;
-    }
-
-    frameWindow.postMessage(JSON.stringify({
-        event: "command",
-        func: commandName,
-        args
-    }), "*");
-}
-
 function stopBackgroundSound() {
     activeSoundNodes.forEach((node) => {
         try {
@@ -3088,6 +3239,7 @@ function startGeneratedEnvironment() {
 
     const context = getOrCreateAudioContext();
     if (!context) {
+        state.focusEnvironment.isPlaying = false;
         updateOutput("Built-in environments are not supported in this browser.");
         return;
     }
@@ -3101,6 +3253,18 @@ function startGeneratedEnvironment() {
         createOceanEnvironment();
     } else if (track.generator === "river") {
         createRiverEnvironment();
+    } else if (track.generator === "waterfall") {
+        createLoopingNoise("white", "lowpass", 2100, 0.17);
+        createLoopingNoise("brown", "lowpass", 340, 0.13);
+    } else if (track.generator === "forest-rain") {
+        createRainNoiseEnvironment();
+        createChirpLayer([659, 880, 1047], 4.4, 0.025);
+    } else if (track.generator === "mountain-wind") {
+        createLoopingNoise("brown", "bandpass", 490, 0.18);
+        createSlowSwell(0.05, 0.17, 0.09);
+    } else if (track.generator === "birdsong") {
+        createLoopingNoise("brown", "lowpass", 650, 0.10);
+        createChirpLayer([988, 1318, 1568, 1760], 2.3, 0.033);
     } else if (track.generator === "brown-noise") {
         createBrownNoiseEnvironment();
     } else if (track.generator === "rain-noise") {
@@ -3119,7 +3283,7 @@ function startGeneratedEnvironment() {
 }
 
 function updateGeneratedEnvironmentVolume() {
-    const volume = Math.max(0.001, state.focusEnvironment.volume / 100);
+    const volume = state.focusEnvironment.volume / 100;
     environmentSoundNodes.forEach((node) => {
         if (node?.gain?.value !== undefined && node.dataset === "environment-gain") {
             node.gain.value = volume * Number(node.multiplier || 1);
@@ -3131,7 +3295,7 @@ function createEnvironmentGain(multiplier) {
     const gain = audioContext.createGain();
     gain.dataset = "environment-gain";
     gain.multiplier = multiplier;
-    gain.gain.value = Math.max(0.001, state.focusEnvironment.volume / 100) * multiplier;
+    gain.gain.value = state.focusEnvironment.volume / 100 * multiplier;
     gain.connect(audioContext.destination);
     environmentSoundNodes.push(gain);
     return gain;
@@ -3322,23 +3486,28 @@ function createOscillatorNode(type, frequency, volume, bucket = activeSoundNodes
     return { oscillator, gain };
 }
 
-function sendTimerNotification() {
-    if (!("Notification" in window)) {
-        return;
+async function requestTimerNotificationPermission() {
+    try {
+        return await Notification.requestPermission();
+    } catch {
+        return "denied";
     }
-    if (Notification.permission === "granted") {
+}
+
+async function sendTimerNotification() {
+    if (!("Notification" in window)) return;
+    const permission = Notification.permission === "default"
+        ? await requestTimerNotificationPermission() : Notification.permission;
+    if (permission !== "granted") return;
+    try {
         new Notification("Friction — Time's Up", { body: "Your focus session ended. Mark your result.", icon: "favicon.svg" });
-    } else if (Notification.permission !== "denied") {
-        Notification.requestPermission().then((permission) => {
-            if (permission === "granted") {
-                new Notification("Friction — Time's Up", { body: "Your focus session ended. Mark your result.", icon: "favicon.svg" });
-            }
-        });
+    } catch {
+        // The timer result stays available in Friction when device notifications are unavailable.
     }
 }
 
 document.addEventListener("keydown", (event) => {
-    if (event.target.tagName === "INPUT" || event.target.tagName === "SELECT" || event.target.tagName === "TEXTAREA") {
+    if (!isFocusPage || event.defaultPrevented || event.target.closest?.("button, a, input, select, textarea, summary, [contenteditable]")) {
         return;
     }
     if (event.code === "Space" && state.activeTab === "focus" && state.sessionState === "idle") {
@@ -3346,176 +3515,3 @@ document.addEventListener("keydown", (event) => {
         startSession();
     }
 });
-
-function buildFocusEnvironmentEmbedUrl() {
-    return getCurrentEnvironmentDescriptor().embedUrl;
-}
-
-function buildCustomEmbedUrl(rawUrl) {
-    if (!rawUrl) {
-        return "about:blank";
-    }
-
-    const trimmed = rawUrl.trim();
-    const youtubeEmbedBase = "https://www.youtube.com/embed";
-
-    const youtubeMatch = extractYouTubeData(trimmed);
-    if (youtubeMatch) {
-        const originParam = window.location.protocol === "file:"
-            ? ""
-            : `&origin=${encodeURIComponent(window.location.origin)}&widget_referrer=${encodeURIComponent(window.location.origin + window.location.pathname)}`;
-        if (youtubeMatch.type === "playlist") {
-            if (youtubeMatch.videoId) {
-                return `${youtubeEmbedBase}/${youtubeMatch.videoId}?enablejsapi=1&controls=1&rel=0&loop=1&list=${youtubeMatch.value}&playlist=${youtubeMatch.videoId}${originParam}`;
-            }
-            return `${youtubeEmbedBase}?listType=playlist&list=${youtubeMatch.value}&enablejsapi=1&loop=1&controls=1&rel=0${originParam}`;
-        }
-
-        const playlistParam = youtubeMatch.playlist ? `&list=${youtubeMatch.playlist}` : "";
-        return `${youtubeEmbedBase}/${youtubeMatch.value}?enablejsapi=1&controls=1&rel=0&loop=1&playlist=${youtubeMatch.value}${playlistParam}${originParam}`;
-    }
-
-    const spotifyMatch = extractSpotifyData(trimmed);
-    if (spotifyMatch) {
-        return `https://open.spotify.com/embed/${spotifyMatch.type}/${spotifyMatch.value}?utm_source=generator`;
-    }
-
-    return "about:blank";
-}
-
-function getCustomMediaType(rawUrl) {
-    const youtubeMatch = extractYouTubeData(rawUrl);
-    if (youtubeMatch) {
-        return youtubeMatch.type === "playlist" ? "playlist" : "video";
-    }
-
-    const spotifyMatch = extractSpotifyData(rawUrl);
-    if (spotifyMatch) {
-        return "spotify";
-    }
-
-    return "video";
-}
-
-function extractYouTubeData(urlString) {
-    try {
-        const url = new URL(urlString);
-        if (url.protocol !== "https:" || url.username || url.password) {
-            return null;
-        }
-        const host = url.hostname.toLowerCase().replace(/^www\./, "");
-        const isShortHost = host === "youtu.be";
-        const isYouTubeHost = host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com";
-        if (!isShortHost && !isYouTubeHost) {
-            return null;
-        }
-        const app = host.includes("music.youtube.com") ? "ytmusic" : "youtube";
-
-        if (isShortHost) {
-            const videoId = normalizeYouTubeVideoId(url.pathname.split("/").filter(Boolean)[0] || "");
-            const playlistId = normalizeYouTubePlaylistId(url.searchParams.get("list") || "");
-            if (!videoId) {
-                return null;
-            }
-            return {
-                type: playlistId ? "playlist" : "video",
-                value: playlistId || videoId,
-                playlist: playlistId,
-                videoId,
-                app
-            };
-        }
-
-        if (url.pathname === "/watch") {
-            const videoId = normalizeYouTubeVideoId(url.searchParams.get("v") || "");
-            const playlistId = normalizeYouTubePlaylistId(url.searchParams.get("list") || "");
-            if (playlistId) {
-                return { type: "playlist", value: playlistId, app, videoId: videoId || "" };
-            }
-            if (videoId) {
-                return { type: "video", value: videoId, playlist: playlistId || "", app };
-            }
-        }
-
-        if (url.pathname.startsWith("/playlist")) {
-            const playlistId = normalizeYouTubePlaylistId(url.searchParams.get("list") || "");
-            if (playlistId) {
-                return { type: "playlist", value: playlistId, app };
-            }
-        }
-
-        if (url.pathname.startsWith("/embed/")) {
-            const videoId = normalizeYouTubeVideoId(url.pathname.split("/embed/")[1]?.split("/")[0] || "");
-            const playlistId = normalizeYouTubePlaylistId(url.searchParams.get("list") || "");
-            if (videoId) {
-                return { type: "video", value: videoId, playlist: playlistId || "", app };
-            }
-        }
-    } catch (error) {
-        return null;
-    }
-
-    return null;
-}
-
-function normalizeYouTubeVideoId(value) {
-    const videoId = String(value || "").trim();
-    return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : "";
-}
-
-function normalizeYouTubePlaylistId(value) {
-    const playlistId = String(value || "").trim();
-    return /^[A-Za-z0-9_-]{1,90}$/.test(playlistId) ? playlistId : "";
-}
-
-function isYouTubePlaylistPage(urlString) {
-    try {
-        const url = new URL(urlString);
-        if (url.protocol !== "https:" || url.username || url.password) {
-            return false;
-        }
-        const host = url.hostname.toLowerCase().replace(/^www\./, "");
-        const isYouTubeHost = host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com";
-        return isYouTubeHost && url.pathname.replace(/\/+$/, "") === "/playlist";
-    } catch (error) {
-        return false;
-    }
-}
-
-function getCanonicalYouTubeUrl(youtubeData) {
-    const baseHost = youtubeData.app === "ytmusic" ? "music.youtube.com" : "www.youtube.com";
-    if (youtubeData.type === "playlist") {
-        const videoParam = youtubeData.videoId ? `&v=${youtubeData.videoId}` : "";
-        return `https://${baseHost}/playlist?list=${youtubeData.value}${videoParam}`;
-    }
-
-    return `https://${baseHost}/watch?v=${youtubeData.value}${youtubeData.playlist ? `&list=${youtubeData.playlist}` : ""}`;
-}
-
-function capitalizeWord(value) {
-    return value ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : "";
-}
-
-function extractSpotifyData(urlString) {
-    try {
-        const url = new URL(urlString);
-        if (url.protocol !== "https:" || url.username || url.password) {
-            return null;
-        }
-        const host = url.hostname.toLowerCase().replace(/^www\./, "");
-        if (host !== "open.spotify.com") {
-            return null;
-        }
-
-        const parts = url.pathname.split("/").filter(Boolean);
-        const typeIndex = parts.findIndex((part) => ["playlist", "track", "album", "episode", "show"].includes(part));
-        const spotifyId = parts[typeIndex + 1] || "";
-        if (typeIndex >= 0 && /^[A-Za-z0-9]{8,80}$/.test(spotifyId)) {
-            return { type: parts[typeIndex], value: spotifyId };
-        }
-    } catch (error) {
-        return null;
-    }
-
-    return null;
-}

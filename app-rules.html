@@ -16,7 +16,7 @@
             <div class="hero-copy">
                 <p class="scribble-label">Friction Rulebook</p>
                 <h1>App Rules</h1>
-                <p class="hero-subtitle">The simple rules Friction uses to track focus, adapt your timer, and grow your buddy.</p>
+                <p class="hero-subtitle">How sessions, systems, to-dos, and pet progress work. Updated November 30, 2026.</p>
             </div>
             <aside class="hero-note wobble-md rotate-right">
                 <span class="tape tape-top"></span>
@@ -29,10 +29,12 @@
             <article class="board-card wobble-lg rotate-left">
                 <p class="scribble-label">Focus Session Rules</p>
                 <ul class="policy-list">
-                    <li><strong>Start Session:</strong> A focus block begins when you press Start Session.</li>
-                    <li><strong>Complete Session:</strong> Mark a session completed when you stayed with the work until the timer ends or the goal is done.</li>
-                    <li><strong>Failed Session:</strong> Mark failed when the session no longer counts as real focus time.</li>
-                    <li><strong>Timer Adaptation:</strong> Friction can shorten or extend the next session based on your recent focus quality.</li>
+                    <li>Use <strong>Start Session</strong> in Focus or start an action from System Builder. Finish reviewing the current session before starting another.</li>
+                    <li><strong>Floating Focus:</strong> When the main timer scrolls out of view or you switch app views, the current session follows you. Drag its handle or use the arrow keys to move it. The floating controls apply the same break, distraction, and result rules as Focus.</li>
+                    <li>A regular Focus session earns completion progress after the timer reaches zero. Choosing <strong>Completed</strong> early first asks whether to continue focusing or end without progress. Ending resets the timer and restores your earlier stats, then asks whether to add an Ended early entry to Previous Sessions.</li>
+                    <li>For System and To-Do sessions, you can mark Completed when the action is done. When reviewing a result, choose Keep Session to record it, Delete Session to discard its progress, or Cancel to return to the session.</li>
+                    <li>Keeping a completed session shows a dismissible message. When a session finishes a full system, the message also opens that system’s review.</li>
+                    <li>Friction adjusts the next session based on your recent activity. A browser notification may appear when the timer ends if you allow it.</li>
                 </ul>
             </article>
 
@@ -40,17 +42,41 @@
                 <p class="scribble-label">Distractions & Breaks</p>
                 <ul class="policy-list">
                     <li><strong>Distraction Limit:</strong> The third distraction marks the session as too distracted and makes the next focus block gentler.</li>
-                    <li><strong>Taking a Break:</strong> Break pauses the timer and supported study audio, records one break, and becomes Resume until you continue.</li>
+                    <li><strong>Taking a Break:</strong> Break pauses the timer and Friction’s generated study sounds, and unloads the Spotify player. Resume restores the player. Pause audio playing on another site there.</li>
                     <li><strong>Break Limit:</strong> The third break makes the app treat the next session more gently.</li>
                     <li><strong>Honest Tracking:</strong> The app works best when distractions, breaks, completions, and failures are marked honestly.</li>
-                    <li><strong>Thought Parking:</strong> Save up to five distracting thoughts or future tasks for later, then dismiss individual items or clear the list when they are handled.</li>
+                </ul>
+            </article>
+
+            <article class="board-card wobble-lg rotate-left">
+                <p class="scribble-label">Previous Sessions</p>
+                <ul class="policy-list">
+                    <li>Open Previous Sessions next to Settings and filter by outcome or session type.</li>
+                    <li>Kept sessions show the outcome, planned duration, breaks, and distractions. System sessions also show the plan, selected action, and checklist result when applicable.</li>
+                    <li>Kept To-Do sessions show the task. A kept completion also shows whether the task was available to mark done.</li>
+                    <li>Deleting a session leaves its date and type. Deleted sessions are excluded from Focus stats, checklist progress, and pet growth.</li>
+                </ul>
+                <p class="scribble-label policy-subheading">Reset Local Data</p>
+                <ul class="policy-list">
+                    <li>In Settings, choose Reset Local Data and type <strong>CLEAR</strong> to confirm. This clears Friction’s progress, history, settings, parked items, and systems from this browser profile. See <a href="policies.html">Policies</a> for what is stored and which services Friction uses.</li>
+                </ul>
+            </article>
+
+            <article class="board-card sticky-card wobble-lg rotate-right">
+                <p class="scribble-label">Thought Parking Lot</p>
+                <ul class="policy-list">
+                    <li>Choose a section and use Park It to save an item. Distracting Thoughts keeps the five most recent items.</li>
+                    <li>Use Done in To-Do Tasks to check an item off, or Undo to reopen it. Dismiss removes one item, and Clear empties the selected section.</li>
+                    <li>Choose <strong>Start Focus</strong> on an open to-do. The main and floating timers show the task. Keeping a completed session marks it done. Failed or deleted sessions leave it open.</li>
+                    <li>Friction asks whether to build a system after you save a new to-do. Choose <strong>Yes, Build a System</strong> to open a draft with the task filled in, then activate the plan when ready. Completing the linked plan marks its original task done. Turn the question off in Settings and use <strong>Build a System</strong> on an individual task whenever you want.</li>
+                    <li>Use the plus button to make a named section. Delete Section removes a custom section and its items. The two default sections stay available.</li>
                 </ul>
             </article>
 
             <article class="board-card wobble-lg rotate-right">
                 <p class="scribble-label">Rewards & Penalties</p>
                 <ul class="policy-list">
-                    <li><strong>Clean Streak Reward:</strong> 3 clean sessions in a row can unlock bonus focus time.</li>
+                    <li>A clean session is a kept completion with zero distractions and zero breaks. Three in a row can add up to five minutes to the next two sessions. The timer ranges from 10 to 50 minutes.</li>
                     <li><strong>Distraction Penalty:</strong> Too many distractions can reset the next session to a shorter focus block.</li>
                     <li><strong>Break Penalty:</strong> Too many breaks can shorten the next focus session by a small amount.</li>
                     <li><strong>Fail Streak Penalty:</strong> Repeated failed sessions can reduce the next session length so restarting feels easier.</li>
@@ -61,10 +87,31 @@
                 <p class="scribble-label">Pet Progress Rules</p>
                 <ul class="policy-list">
                     <li><strong>Growth Milestones:</strong> Pets grow when you complete enough weekly sessions with low distractions.</li>
-                    <li><strong>Three Stages:</strong> Each buddy has Baby, Teen, and Adult levels.</li>
-                    <li><strong>Appearance Choice:</strong> You can choose your buddy animal in Settings, but progress still depends on focus behavior.</li>
-                    <li><strong>Stress Form:</strong> Every pet can shrink into a small sad form after too many unrecovered distractions or failures, then recover through cleaner sessions or a weekly reset.</li>
-                    <li><strong>Weekly Rhythm:</strong> Weekly stats guide growth and can be reset when you want a fresh start.</li>
+                    <li><strong>Five Stages:</strong> Baby, Teen, Adult, Evolved, and Full Potential. Evolved requires 10 kept clean completions across five days. Full Potential requires 20 across ten days.</li>
+                    <li><strong>Appearance Choice:</strong> Changing your buddy animal in Settings keeps its level and progress.</li>
+                    <li>Each step down takes nine unrecovered distractions or four unrecovered failures from kept sessions. Deleted sessions never affect your pet.</li>
+                    <li>Full Potential and Evolved drop straight to the previous normal level. Adult, Teen, and Baby first become stressed. Reaching the limit again while stressed drops Adult or Teen to the previous normal level. Stressed Baby is the lowest form.</li>
+                    <li>A clean completion restores a stressed pet to its normal form, and clean completions reduce stress for pets in normal form. Level loss restarts growth progress toward the lost form. Reset Week clears stress and restores the highest saved pet level and its growth progress.</li>
+                    <li><strong>Reset Week:</strong> Type <strong>RESET</strong> and choose Confirm Weekly Reset. This clears weekly counters and ends an open Focus session. Lifetime totals and Previous Sessions stay saved.</li>
+                </ul>
+            </article>
+            <article class="board-card wobble-lg rotate-left">
+                <p class="scribble-label">Study Media</p>
+                <ul class="policy-list">
+                    <li>The generated Nature, Noise, and Handpan sounds play in Friction. YouTube picks open the original third-party uploads in a new tab.</li>
+                    <li>Save a shareable Spotify playlist and use Spotify’s player. Open Spotify if the player offers previews or asks you to sign in.</li>
+                    <li>Paste a public YouTube Share link. Friction uses the YouTube Data API to check for the Music category and opens approved links on YouTube. Playlists can include up to 100 items. Curated links are available if the checker cannot connect.</li>
+                </ul>
+            </article>
+            <article class="board-card wobble-lg rotate-right">
+                <p class="scribble-label">System Builder</p>
+                <ul class="policy-list">
+                    <li>Open the System Builder tab to build Full, Reduced, and Survival versions of a goal and choose the action that fits your energy. You can switch tabs while a draft is open. Choose Activate My System to save the plan before leaving or reloading Friction.</li>
+                    <li>Start a regular session from Focus or start a System session from an active plan. Choose an unfinished core action or today's mode action. The timer starts immediately and shows the plan and action.</li>
+                    <li>Keep a completed System session to check off a matching core action on its active plan. Once every core action is checked, by session or by hand, the plan moves to Completed. Plans without core actions can be completed in Review System.</li>
+                    <li>Cancelled, failed, and deleted sessions leave the checklist unchanged. If an action was removed or the plan was closed during a session, you can still keep the session and see its checklist outcome in Previous Sessions.</li>
+                    <li>System History filters plans by In progress, Completed, or Failed. Review System shows check-ins and dated status changes. A missed check-in leaves the plan in progress.</li>
+                    <li>Use Review System to reopen a plan. If every action is checked, choose one to reopen. The rest of the checklist and past sessions stay saved.</li>
                 </ul>
             </article>
         </section>

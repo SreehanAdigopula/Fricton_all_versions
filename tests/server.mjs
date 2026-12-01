@@ -1,6 +1,7 @@
 import { createReadStream, lstatSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, resolve } from "node:path";
+import { GET as validatePlaylist } from "../api/validate-playlist.js";
 
 const root = resolve(process.cwd());
 const port = 4173;
@@ -12,13 +13,20 @@ const publicFiles = new Set([
     "friction-logo.svg",
     "frictionJS.js",
     "friction_html.html",
+    "pet-art.js",
+    "focus-mini.js",
+    "focus-ui.css",
+    "study-media.js",
     "policies.html",
-    "system-builder-testing.html"
+    "system-builder-testing.html",
+    "system-builder.html",
+    "system-builder.css",
+    "system-progress.js",
+    "system-builder.js"
 ]);
 const routeAliases = new Map([
     ["/", "friction_html.html"],
-    ["/index.html", "friction_html.html"],
-    ["/system-builder.html", "system-builder-testing.html"]
+    ["/index.html", "friction_html.html"]
 ]);
 const mimeTypes = {
     ".css": "text/css; charset=utf-8",
@@ -29,14 +37,14 @@ const mimeTypes = {
 };
 
 const securityHeaders = {
-    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; connect-src 'self' https://worldtimeapi.org; media-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; frame-src https://open.spotify.com; connect-src 'self' https://worldtimeapi.org; media-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY"
 };
 
-const server = createServer((request, response) => {
+const server = createServer(async (request, response) => {
     if (!allowedHosts.has(String(request.headers.host || "").toLowerCase())) {
         response.writeHead(403, securityHeaders);
         response.end("Forbidden");
@@ -49,6 +57,22 @@ const server = createServer((request, response) => {
     } catch {
         response.writeHead(400, securityHeaders);
         response.end("Bad request");
+        return;
+    }
+
+    if (requestPath === "/api/validate-playlist") {
+        if (request.method !== "GET") {
+            response.writeHead(405, { ...securityHeaders, Allow: "GET" });
+            response.end("Method not allowed");
+            return;
+        }
+        const result = await validatePlaylist(new Request(`http://127.0.0.1:${port}${request.url}`));
+        response.writeHead(result.status, {
+            ...securityHeaders,
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store"
+        });
+        response.end(await result.text());
         return;
     }
 

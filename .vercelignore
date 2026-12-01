@@ -2,3 +2,14 @@ outputs/
 video1114541858_edited.mp4
 .claude/
 .private-assets/
+.vercel/
+tests/
+test-results/
+playwright-report/
+system-builder-testing.html
+TESTING_GUIDE.md
+TEST_REPORT.md
+.DS_Store
+node_modules/
+.env
+.env.*

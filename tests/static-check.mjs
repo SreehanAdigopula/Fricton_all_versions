@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
+import { petSketch } from "../pet-art.js";
 
 const root = process.cwd();
 const failures = [];
@@ -11,10 +12,17 @@ const requiredFiles = [
     "favicon.svg",
     "app-rules.html",
     "policies.html",
-    "system-builder-testing.html",
+    "system-builder.html",
+    "system-builder.css",
+    "system-builder.js",
+    "system-progress.js",
+    "pet-art.js",
+    "focus-mini.js",
+    "focus-ui.css",
+    "study-media.js",
     "vercel.json"
 ];
-const htmlFiles = ["friction_html.html", "app-rules.html", "policies.html", "system-builder-testing.html"];
+const htmlFiles = ["friction_html.html", "app-rules.html", "policies.html", "system-builder.html", "system-builder-testing.html"];
 
 function check(condition, message) {
     if (!condition) failures.push(message);
@@ -40,25 +48,43 @@ for (const file of htmlFiles) {
 }
 
 const mainHtml = readFileSync(resolve(root, "friction_html.html"), "utf8");
-check(/id="tabMotivation"[^>]*disabled/.test(mainHtml), "Top System Builder control must remain disabled.");
-check(/id="motivationBtn"[^>]*disabled/.test(mainHtml), "Focus System Builder control must remain disabled.");
-check(mainHtml.includes("security-20261007"), "Main assets must use the current cache-busting version.");
-check(mainHtml.includes("YouTube links must be public playlists"), "Playlist-only YouTube guidance is missing.");
+for (const button of ["tabSystemBuilder", "focusSystemBuilderBtn"]) {
+    check(new RegExp(`<button[^>]*id="${button}"[^>]*>System Builder</button>`).test(mainHtml)
+        && !new RegExp(`id="${button}"[^>]*disabled`).test(mainHtml), `${button} must open System Builder.`);
+}
+check(mainHtml.includes("Music category"), "YouTube validation guidance is missing.");
 
 const policies = readFileSync(resolve(root, "policies.html"), "utf8");
-check(policies.includes("Regular videos, auto-generated YouTube mixes"), "Policies must match playlist-only validation.");
+check(policies.includes("video or playlist ID to its own endpoint"), "Policies must disclose the YouTube validation request.");
+check(policies.includes("Spotify’s official player") && policies.includes("optional Google Form"), "Policies must cover provider and feedback handoffs.");
+check(mainHtml.includes("https://docs.google.com/forms/d/e/1FAIpQLSf4PdK-JP6FYF6TwuzfrzJkB_G1odhQgsdREWBqOr_Fbipi5A/viewform"), "The feedback form link is missing.");
 
-const readme = readFileSync(resolve(root, "README.md"), "utf8");
-check(readme.includes("remains closed"), "README must identify System Builder as closed.");
+const petDrawings = new Set();
+for (const pet of ["dragon", "dog", "cat", "chicken", "phoenix", "owl", "fox", "wolf", "bunny", "turtle"]) {
+    for (const stage of ["baby", "teen", "adult", "evolved", "full"]) {
+        const moods = ["evolved", "full"].includes(stage) ? ["steady"] : ["steady", "sad"];
+        for (const mood of moods) {
+            const drawing = petSketch(pet, stage, mood);
+            check(drawing.startsWith("<svg") && !petDrawings.has(drawing), `Missing or duplicate pet drawing: ${pet}, ${stage}, ${mood}`);
+            petDrawings.add(drawing);
+        }
+        if (moods.length === 1) {
+            check(petSketch(pet, stage, "sad") === petSketch(pet, stage, "steady"),
+                `${stage} ${pet} must have no stressed form.`);
+        }
+    }
+}
 
 const vercel = JSON.parse(readFileSync(resolve(root, "vercel.json"), "utf8"));
 const headerRoute = vercel.routes?.find((route) => route.headers);
 const headers = headerRoute?.headers || {};
 check(headers["X-Content-Type-Options"] === "nosniff", "Vercel must set nosniff.");
 check(headers["X-Frame-Options"] === "DENY", "Vercel must deny framing.");
-check(headers["Referrer-Policy"] === "strict-origin-when-cross-origin", "Vercel referrer policy must support safe YouTube embeds.");
+check(headers["Referrer-Policy"] === "strict-origin-when-cross-origin", "Vercel must avoid sending page contents as cross-site referrers.");
 check(headers["Content-Security-Policy"]?.includes("object-src 'none'"), "Vercel CSP must block objects.");
-check(vercel.routes?.some((route) => route.src?.includes("system-builder") && route.dest === "/system-builder-testing.html"), "Production System Builder route must show the testing page.");
+check(mainHtml.includes('data-panel="systems"') && mainHtml.includes('id="builderForm"'), "The System Builder form must live in the main tab panel.");
+check(!vercel.routes?.some((route) => route.src?.includes("system-builder")), "Production must serve the legacy System Builder link from the filesystem.");
+check(headers["Content-Security-Policy"]?.includes("frame-src https://open.spotify.com;"), "Spotify must be the only external frame provider.");
 check(vercel.routes?.some((route) => route.src?.includes("access-control") && route.status === 404), "Legacy auth/config routes must stay blocked.");
 
 if (failures.length) {

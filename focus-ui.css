@@ -1,0 +1,206 @@
+.focus-mini {
+    --mini-paper: #fffdf0;
+    --mini-ink: #292929;
+    --mini-accent: #285a9b;
+    --mini-control: #fffdfa;
+    position: fixed;
+    z-index: 30;
+    top: max(12px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+    box-sizing: border-box;
+    width: min(14.75rem, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    padding: 8px 12px 10px;
+    border: 2px solid var(--mini-ink);
+    border-radius: 19px 25px 18px 23px;
+    background: var(--mini-paper);
+    box-shadow: 4px 4px 0 var(--mini-ink), 0 8px 24px #22190425;
+    color: var(--mini-ink);
+    font: 1rem/1.2 "Patrick Hand", cursive;
+}
+
+.focus-mini[hidden] { display: none; }
+.focus-mini-heading, .focus-mini-clock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.focus-mini-heading { color: var(--mini-accent); }
+.focus-mini-context {
+    margin: 0 0 6px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.focus-mini-context[hidden] { display: none; }
+.focus-mini-clock [data-time] {
+    font: 700 2rem/1.05 "Kalam", cursive;
+    font-variant-numeric: tabular-nums;
+}
+.focus-mini-counts { margin: 2px 0 8px; font-size: .9rem; }
+.focus-mini-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+}
+.focus-mini button {
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+}
+.focus-mini-actions button {
+    min-height: 34px;
+    padding: 3px 6px;
+    border: 1px solid var(--mini-ink);
+    border-radius: 8px 10px 7px 9px;
+    background: var(--mini-control);
+}
+.focus-mini-actions button:disabled { cursor: default; opacity: .55; }
+.focus-mini-actions button:not(:disabled):hover { background: #ffe995; color: #292929; }
+.focus-mini .focus-mini-grip, .focus-mini .focus-mini-link {
+    border: 0;
+    background: transparent;
+    color: var(--mini-accent);
+}
+.focus-mini .focus-mini-grip {
+    min-width: 32px;
+    min-height: 30px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+.focus-mini .focus-mini-grip:active { cursor: grabbing; }
+.focus-mini .focus-mini-link {
+    min-height: 34px;
+    padding-inline: 0;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+body.theme-black .focus-mini {
+    --mini-paper: #302e36;
+    --mini-ink: #fff8e9;
+    --mini-accent: #bdd7ff;
+    --mini-control: #232127;
+    box-shadow: 4px 4px 0 #17161b, 0 8px 24px #0005;
+}
+
+@media (pointer: coarse) {
+    .focus-mini-actions button, .focus-mini .focus-mini-grip, .focus-mini .focus-mini-link { min-height: 44px; }
+}
+
+.focus-mini button:focus-visible { outline: 2px solid #3062a1; outline-offset: -2px; }
+
+.session-review {
+    box-sizing: border-box;
+    width: min(27rem, calc(100% - 32px));
+    margin: auto;
+    padding: 20px;
+    border: 2px solid #302b24;
+    border-radius: 22px 30px 18px 25px;
+    background: #fffcee;
+    color: #292929;
+    box-shadow: 4px 5px 0 #302b24;
+    font: 1.12rem/1.3 "Patrick Hand", cursive;
+}
+.session-review::backdrop { background: #26203061; }
+.session-review h2 { margin: 0 0 8px; font: 700 1.6rem/1.15 "Kalam", cursive; }
+.session-review p { margin: 8px 0; }
+.session-review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.session-review-actions button {
+    padding: 8px 13px;
+    border: 1px solid currentColor;
+    border-radius: 10px 15px 9px 12px;
+    background: #fffdf7;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.session-review-actions [value="keep"] { background: #e0f4e6; color: #283b2e; }
+.session-review-actions :is([value="delete"], [value="end-early"]) { background: #f9e4df; color: #502e2a; }
+
+.session-success {
+    position: fixed;
+    z-index: 31;
+    inset-inline-start: max(12px, env(safe-area-inset-left));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    width: min(23rem, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    padding: 13px 16px;
+    border: 2px solid #292929;
+    border-radius: 17px 24px 15px 22px;
+    background: #e0f4e6;
+    color: #23382a;
+    box-shadow: 3px 4px 0 #292929;
+    font: 1.1rem/1.25 "Patrick Hand", cursive;
+    overflow-wrap: anywhere;
+}
+.session-success[hidden], .session-success a[hidden] { display: none; }
+.session-success strong { font: 700 1.25rem/1.2 "Kalam", cursive; }
+.session-success p { margin: .3rem 0 .45rem; }
+.session-success-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.session-success-actions :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: .6rem;
+    border: 1px solid currentColor;
+    border-radius: 7px 11px 8px 9px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.session-success-announcement {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+body.theme-black .session-success { background: #263e32; color: #edf9ef; }
+
+body.theme-black .session-review { background: #302e36; color: #fff8e9; }
+body.theme-black .session-review-actions [value="cancel"] { background: #232127; }
+
+.session-history-heading, .parking-section-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+}
+.session-history-list { padding: 0; list-style: none; }
+.session-history-list li {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+    padding: .65rem 0;
+    border-top: 1px dashed currentColor;
+}
+.session-history-list strong { min-width: 5em; }
+.session-history-list span { min-width: 0; overflow-wrap: anywhere; }
+.session-history-list [data-disposition="deleted"] { opacity: .8; }
+.parking-section-controls { justify-content: flex-start; margin: 0 0 .6rem; }
+.parking-section-controls select { width: auto; max-width: 100%; min-width: 0; }
+#parkingSectionForm { margin-block-end: .6rem; }
+.parking-add-section {
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--blue);
+    font: 700 1.65rem/1 "Patrick Hand", cursive;
+    text-decoration: none;
+    cursor: pointer;
+}
+.parking-add-section:hover { background: var(--white); }
+.parked-task-done > span { text-decoration: line-through; opacity: .75; }

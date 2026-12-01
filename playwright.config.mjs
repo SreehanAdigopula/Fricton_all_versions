@@ -96,7 +96,7 @@ export default defineConfig({
     webServer: {
         command: "node tests/server.mjs",
         url: "http://127.0.0.1:4173/friction_html.html",
-        reuseExistingServer: false,
+        reuseExistingServer: process.env.FRICTION_REUSE_PREVIEW === "1",
         timeout: 15_000
     },
     projects

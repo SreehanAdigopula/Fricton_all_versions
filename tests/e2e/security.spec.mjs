@@ -27,8 +27,9 @@ test.describe("Friction input and storage security", () => {
         const save = page.locator("#saveCustomLinkBtn");
 
         const accepted = [
-            "https://www.youtube.com/playlist?list=PL1234567890abcdef",
-            "https://open.spotify.com/playlist/37i9dQZF1DX4sWSpwq3LiO"
+            "https://youtu.be/J7p4bzqLvCw?list=PLgH-cvndxsGIVrze52EHYH5hxojRm45e1",
+            "https://www.youtube.com/watch?v=J7p4bzqLvCw&list=PLgH-cvndxsGIVrze52EHYH5hxojRm45e1",
+            "https://www.youtube.com/playlist?list=PLgH-cvndxsGIVrze52EHYH5hxojRm45e1"
         ];
         for (const url of accepted) {
             await input.fill(url);
@@ -41,6 +42,7 @@ test.describe("Friction input and storage security", () => {
             "https://www.youtube.com/watch?v=nE_XAauwu1I",
             "https://www.youtube.com/playlist?list=RDnE_XAauwu1I",
             "https://open.spotify.com/track/1234567890abcdef123456",
+            "https://www.youtube.com/playlist?list=PL1234567890abcdef",
             "https://example.com/video",
             "https://www.youtube.com.evil.example/playlist?list=PL1234567890abcdef",
             "https://open.spotify.com.evil.example/playlist/37i9dQZF1DX4sWSpwq3LiO",
@@ -86,20 +88,23 @@ test.describe("Friction input and storage security", () => {
             adaptiveProfile: { recommendedMinutes: 9_999, recentEvents: new Array(30).fill({ type: "failed" }) }
         });
 
+        await expect(page.locator("#panel-home")).toBeVisible();
+        await page.locator("#tabHome").click();
         const state = await getState(page);
         expect(state.activeTab).toBe("home");
+        expect(state.sessionDuration).toBe(50);
         expect(state.settings.theme).toBe("classic");
         expect(state.settings.paperTint).toBe("#fdfbf7");
         expect(state.settings.petAppearance).toBe("dragon");
         expect(state.focusEnvironment.customLink).toBe("");
         expect(state.focusEnvironment.volume).toBe(100);
-        expect(state.adaptiveProfile.recommendedMinutes).toBe(60);
+        expect(state.adaptiveProfile.recommendedMinutes).toBe(50);
         expect(state.adaptiveProfile.recentEvents).toHaveLength(12);
-        await expect(page.locator("script")).toHaveCount(1);
+        await expect(page.locator("script:not([type=module][src])")).toHaveCount(0);
         await expect(page.locator("svg[onload]")).toHaveCount(0);
     });
 
-    test("restored task, motivation, and adaptive text never become markup", async ({ appPage }) => {
+    test("restored task and adaptive text stay plain and legacy motivation is retired", async ({ appPage }) => {
         const { page } = appPage;
         const payload = "<img src=x onerror=alert(1)>";
         await openFresh(page, {
@@ -111,16 +116,17 @@ test.describe("Friction input and storage security", () => {
         await expect(page.locator("#adaptiveHomeDetail")).toContainText(payload);
         await expect(page.locator("#appShell img[onerror]")).toHaveCount(0);
         await expect(page.locator("#appShell script")).toHaveCount(0);
-        expect((await getState(page)).motivation.goal).toBe(payload);
+        await page.locator("#tabFocus").click();
+        expect((await getState(page)).motivation).toBeUndefined();
     });
 
-    test("YouTube embeds do not receive page query parameters or fragments", async ({ appPage }) => {
+    test("Spotify embed excludes page and pasted query data", async ({ appPage }) => {
         const { page } = appPage;
-        await openFresh(page, null, "/friction_html.html?private=fictional-query#fictional-fragment");
-        const embedUrl = new URL(await page.locator("#focusMediaFrame").getAttribute("src"));
-        expect(embedUrl.searchParams.get("widget_referrer")).toBe("http://127.0.0.1:4173/friction_html.html");
-        expect(embedUrl.href).not.toContain("fictional-query");
-        expect(embedUrl.href).not.toContain("fictional-fragment");
+        await page.goto("/friction_html.html?secret=do-not-forward#private");
+        await openFocus(page);
+        await page.locator("#customMediaInput").fill("https://open.spotify.com/playlist/37i9dQZF1DX4sWSpwq3LiO?si=tracking#fragment");
+        await page.locator("#saveCustomLinkBtn").click();
+        await expect(page.locator("#focusMediaFrame")).toHaveAttribute("src", "https://open.spotify.com/embed/playlist/37i9dQZF1DX4sWSpwq3LiO");
     });
 
     test("local responses include the release security headers", async ({ request }) => {
@@ -133,13 +139,14 @@ test.describe("Friction input and storage security", () => {
     });
 
     test("local preview serves public assets but rejects private files and malformed paths", async ({ request }) => {
-        for (const path of ["/", "/index.html", "/friction_html.html", "/frictionJS.js", "/fictioncss.css", "/favicon.svg"]) {
+        for (const path of ["/", "/index.html", "/friction_html.html", "/frictionJS.js", "/fictioncss.css", "/favicon.svg", "/system-builder.js", "/system-builder.css"]) {
             expect(await rawStatus(path), path).toBe(200);
         }
 
         const builder = await request.get("/system-builder.html");
         expect(builder.status()).toBe(200);
-        expect(await builder.text()).toContain("The main focus app is open");
+        expect(await builder.text()).toContain('href="friction_html.html#systems"');
+        expect(await (await request.get("/friction_html.html")).text()).toContain('id="builderForm"');
 
         for (const path of [
             "/.private-assets/supabaseConfig.js",
@@ -148,7 +155,6 @@ test.describe("Friction input and storage security", () => {
             "/%2Evercel/.env.production.local",
             "/.git/config",
             "/package.json",
-            "/system-builder.js",
             "/%2E%2E/.vercel/.env.production.local"
         ]) {
             expect(await rawStatus(path), path).toBe(404);

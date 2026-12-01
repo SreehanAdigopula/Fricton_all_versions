@@ -5,3 +5,7 @@ video1114541858_edited.mp4
 node_modules/
 playwright-report/
 test-results/
+.env
+.env.*
+!.env.example
+.DS_Store

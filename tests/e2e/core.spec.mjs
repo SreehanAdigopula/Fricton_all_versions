@@ -1,4 +1,4 @@
-import { expect, getState, openFocus, openFresh, seedState, test } from "./helpers.mjs";
+import { expect, expireRegularTimer, keepReviewedSession, getState, openFocus, openFresh, seedState, test } from "./helpers.mjs";
 
 test.describe("Friction core focus workflow", () => {
     test("fresh startup and primary navigation", async ({ appPage }) => {
@@ -8,7 +8,7 @@ test.describe("Friction core focus workflow", () => {
         await expect(page).toHaveTitle("Friction: Adaptor");
         await expect(page.getByRole("heading", { name: "Friction" })).toBeVisible();
         await expect(page.locator("#tabHome")).toHaveClass(/is-active/);
-        await expect(page.locator("#tabMotivation")).toBeDisabled();
+        await expect(page.getByRole("button", { name: "System Builder", exact: true })).toBeEnabled();
 
         await openFocus(page);
         await expect(page.locator("#timerDisplay")).toHaveText("30:00");
@@ -20,6 +20,110 @@ test.describe("Friction core focus workflow", () => {
         await expect(page.locator("#panel-settings")).toBeVisible();
     });
 
+    test("the 50-minute cap applies to saved durations and clean streak rewards", async ({ appPage: { page } }) => {
+        await openFresh(page, { activeTab: "focus", sessionDuration: 60, successStreak: 2 });
+        await expect(page.locator("#timerDisplay")).toHaveText("50:00");
+        await page.locator("#startBtn").click();
+        await expireRegularTimer(page);
+        await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
+        const state = await getState(page);
+        expect(state.sessionDuration).toBe(50);
+        expect(state.cleanStreakBonusSessionsLeft).toBe(0);
+        expect(state.sessionHistory[0].minutes).toBe(50);
+    });
+
+    test("a device notification failure still leaves the expired session ready for review", async ({ appPage: { page } }) => {
+        await page.addInitScript(() => {
+            window.timerAlertAttempts = 0;
+            window.Notification = class {
+                static permission = "granted";
+                constructor() {
+                    window.timerAlertAttempts += 1;
+                    throw new TypeError("Device notifications are unavailable.");
+                }
+            };
+        });
+        await openFresh(page, { activeTab: "focus" });
+        await page.clock.install();
+        await page.locator("#startBtn").click();
+        await expect(page.locator("#sessionStatus")).toHaveText("Running");
+        await page.clock.fastForward(30 * 60_000);
+        await expect(page.locator("#sessionStatus")).toHaveText("Awaiting Result");
+        expect(await page.evaluate(() => window.timerAlertAttempts)).toBe(1);
+        expect((await getState(page)).sessionState).toBe("awaiting-result");
+        await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
+        await expect(page.locator(".session-success")).toContainText("Nice work, session completed!");
+    });
+
+    test("weekly reset requires exact confirmation and keeps lifetime and pet growth", async ({ appPage: { page } }) => {
+        await openFresh(page, {
+            weeklyCompleted: 5, weeklySessionCount: 6, weeklyDistractionTotal: 9, weeklyBreakTotal: 4,
+            totalCompletedSessions: 14, totalFailedSessions: 4, totalDistractionCount: 19, totalBreakCount: 8,
+            petLevel: 2, petStressed: true, petStressDistractions: 2, petStressFailures: 1,
+            nextPetRewardThreshold: 10, parkingLot: ["Read chapter two"],
+            sessionHistory: [{ endedAt: Date.now(), result: "completed", minutes: 25 }]
+        });
+        const reset = page.locator("#resetWeekBtn");
+        const dialog = page.getByRole("dialog", { name: "Reset this week?" });
+        const confirm = dialog.getByRole("button", { name: "Confirm Weekly Reset" });
+        const input = dialog.getByRole("textbox");
+        await reset.click();
+        await expect(input).toBeFocused();
+        await expect(confirm).toBeDisabled();
+        for (const value of ["reset", "RESET "]) {
+            await input.fill(value);
+            await expect(confirm).toBeDisabled();
+        }
+        await input.press("Escape");
+        await expect(dialog).toBeHidden();
+        expect((await getState(page)).weeklyCompleted).toBe(5);
+
+        await page.locator("#tabFocus").click();
+        await page.locator("#startBtn").click();
+        await page.locator("#distractedBtn").click();
+        await page.locator("#breakBtn").click();
+        await page.locator("#tabHome").click();
+        await reset.click();
+        await expect(input).toHaveValue("");
+        await input.fill("RESET");
+        await confirm.click();
+        await expect.poll(() => getState(page)).toMatchObject({
+            weeklyCompleted: 0, weeklySessionCount: 0, weeklyDistractionTotal: 0, weeklyBreakTotal: 0,
+            totalCompletedSessions: 14, totalFailedSessions: 4, totalDistractionCount: 19, totalBreakCount: 8,
+            petLevel: 2, petStressed: false, petGrowthCredit: 5, nextPetRewardThreshold: 10,
+            petStressDistractions: 0, petStressFailures: 0, parkingLot: ["Read chapter two"], sessionState: "idle"
+        });
+        expect((await getState(page)).sessionHistory).toHaveLength(1);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(page.locator("#homePetSummary")).toContainText("Teen");
+    });
+
+    test("adaptive coach displays all seven modes with bounded recommendations", async ({ appPage: { page } }) => {
+        test.setTimeout(60_000);
+        await openFresh(page);
+        await expect(page.locator("#adaptiveHomeSummary")).toContainText("Learning Mode");
+        const scenarios = [
+            ["Recovery Mode", { failStreak: 2, totalFailedSessions: 2 }],
+            ["Distraction Reset", { totalCompletedSessions: 3, totalDistractionCount: 6 }],
+            ["Energy Saver", { totalCompletedSessions: 3, totalBreakCount: 6 }],
+            ["Deep Work Stretch", { totalCompletedSessions: 4, successStreak: 3 }],
+            ["Steady Builder", { totalCompletedSessions: 4 }],
+            ["Gentle Restart", { totalCompletedSessions: 1, totalFailedSessions: 2 }]
+        ];
+        for (const [label, seed] of scenarios) {
+            await seedState(page, { activeTab: "focus", ...seed });
+            await page.locator("#startBtn").click();
+            await page.locator("#breakBtn").click();
+            await expect(page.locator("#adaptiveFocusTip")).toContainText(label);
+            const { adaptiveProfile } = await getState(page);
+            expect(adaptiveProfile.focusStyle).toBe(label);
+            expect(adaptiveProfile.recommendedMinutes).toBeGreaterThanOrEqual(10);
+            expect(adaptiveProfile.recommendedMinutes).toBeLessThanOrEqual(50);
+        }
+    });
+
     test("timer starts, counts down, survives reload, and expires", async ({ appPage }) => {
         const { page } = appPage;
         await openFresh(page);
@@ -28,9 +132,9 @@ test.describe("Friction core focus workflow", () => {
         await page.locator("#startBtn").click();
         await expect(page.locator("#startBtn")).toBeDisabled();
         await expect(page.locator("#sessionStatus")).toHaveText("Running");
-        await page.waitForTimeout(1_150);
+        await expect(page.locator("#timerDisplay")).not.toHaveText("30:00");
         const running = await getState(page);
-        expect(running.timeLeft).toBeLessThan(1_800);
+        expect(running.timerEndsAt - running.timerStartedAt).toBe(1_800_000);
         expect(running.sessionState).toBe("running");
 
         await page.reload();
@@ -62,7 +166,9 @@ test.describe("Friction core focus workflow", () => {
         await page.locator("#startBtn").click();
         await page.locator("#distractedBtn").click();
         await page.locator("#breakBtn").click();
+        await expireRegularTimer(page);
         await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
 
         const state = await getState(page);
         expect(state.sessionState).toBe("idle");
@@ -114,9 +220,9 @@ test.describe("Friction core focus workflow", () => {
         expect(state.focusEnvironment.isPlaying).toBe(true);
         expect(state.resumeEnvironmentAfterBreak).toBe(false);
         await expect(page.locator("#breakBtn")).toHaveText("Break");
-        await page.waitForTimeout(1_100);
-        state = await getState(page);
-        expect(state.timeLeft).toBeLessThan(pausedAt);
+        await expect(page.locator("#timerDisplay")).not.toHaveText(
+            `${Math.floor(pausedAt / 60)}:${String(pausedAt % 60).padStart(2, "0")}`
+        );
     });
 
     test("weekly distraction and break cards include active events and survive completion", async ({ appPage }) => {
@@ -134,7 +240,9 @@ test.describe("Friction core focus workflow", () => {
         await expect(page.locator("#breakInfo")).toHaveText("1");
 
         await page.locator("#tabFocus").click();
+        await expireRegularTimer(page);
         await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
         await page.locator("#tabHome").click();
         await expect(page.locator("#distractionInfo")).toHaveText("3");
         await expect(page.locator("#breakInfo")).toHaveText("1");
@@ -154,7 +262,9 @@ test.describe("Friction core focus workflow", () => {
         for (let index = 0; index < 3; index += 1) await page.locator("#distractedBtn").click();
         let state = await getState(page);
         expect(state.sessionDuration).toBe(10);
+        await expireRegularTimer(page);
         await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
         state = await getState(page);
         expect(state.sessionDuration).toBe(10);
 
@@ -167,7 +277,9 @@ test.describe("Friction core focus workflow", () => {
         }
         state = await getState(page);
         expect(state.sessionDuration).toBe(25);
+        await expireRegularTimer(page);
         await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
         state = await getState(page);
         expect(state.sessionDuration).toBe(25);
     });
@@ -179,12 +291,14 @@ test.describe("Friction core focus workflow", () => {
 
         await page.locator("#startBtn").click();
         await page.locator("#failBtn").click();
+        await keepReviewedSession(page);
         let state = await getState(page);
         expect(state.sessionDuration).toBe(30);
         expect(state.failStreak).toBe(1);
 
         await page.locator("#startBtn").click();
         await page.locator("#failBtn").click();
+        await keepReviewedSession(page);
         state = await getState(page);
         expect(state.sessionDuration).toBe(25);
         expect(state.failStreak).toBe(2);
@@ -198,7 +312,9 @@ test.describe("Friction core focus workflow", () => {
 
         for (let index = 0; index < 3; index += 1) {
             await page.locator("#startBtn").click();
+            await expireRegularTimer(page);
             await page.locator("#completeBtn").click();
+            await keepReviewedSession(page);
         }
         let state = await getState(page);
         expect(state.sessionDuration).toBe(35);
@@ -206,20 +322,24 @@ test.describe("Friction core focus workflow", () => {
         expect(state.adaptiveProfile.recommendedMinutes).toBe(35);
 
         await page.locator("#startBtn").click();
+        await expireRegularTimer(page);
         await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
         state = await getState(page);
         expect(state.sessionDuration).toBe(35);
         expect(state.cleanStreakBonusSessionsLeft).toBe(1);
 
         await page.locator("#startBtn").click();
+        await expireRegularTimer(page);
         await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
         state = await getState(page);
         expect(state.sessionDuration).toBe(30);
         expect(state.cleanStreakBonusSessionsLeft).toBe(0);
         expect(state.adaptiveProfile.recommendedMinutes).toBe(30);
     });
 
-    test("pet grows, becomes sad at both thresholds, and recovers", async ({ appPage }) => {
+    test("pet grows, becomes stressed from kept distractions, and recovers", async ({ appPage }) => {
         const { page } = appPage;
         await openFresh(page, {
             weeklyCompleted: 4,
@@ -231,39 +351,81 @@ test.describe("Friction core focus workflow", () => {
             activeTab: "focus"
         });
         await page.locator("#startBtn").click();
+        await expireRegularTimer(page);
         await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
         let state = await getState(page);
         expect(state.petLevel).toBe(2);
         expect(state.nextPetRewardThreshold).toBe(10);
-
-        await seedState(page, { ...state, activeTab: "pet", petStressDistractions: 9, petStressFailures: 0 });
-        await expect(page.locator("#petLevelDisplay")).toContainText("Small sad");
-        await seedState(page, { ...await getState(page), activeTab: "pet", petStressDistractions: 0, petStressFailures: 4 });
-        await expect(page.locator("#petLevelDisplay")).toContainText("Small sad");
-
-        await seedState(page, { ...await getState(page), activeTab: "focus", petStressDistractions: 9, petStressFailures: 4 });
+        await seedState(page, { ...state, weeklyCompleted: 9, weeklySessionCount: 9, totalCompletedSessions: 9 });
         await page.locator("#startBtn").click();
+        await expireRegularTimer(page);
         await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
         state = await getState(page);
-        expect(state.petStressDistractions).toBe(6);
-        expect(state.petStressFailures).toBe(3);
+        expect(state.petLevel).toBe(3);
+
+        await seedState(page, { ...state, activeTab: "focus", petStressDistractions: 8 });
+        await page.locator("#startBtn").click();
+        await page.locator("#distractedBtn").click();
+        expect((await getState(page)).petStressed).toBe(false);
+        await expireRegularTimer(page);
+        await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
+        expect(await getState(page)).toMatchObject({ petLevel: 3, petStressed: true, petStressDistractions: 0 });
+        await page.locator("#tabPet").click();
+        await expect(page.locator("#petLevelDisplay")).toContainText("Stressed Dragon Adult");
+
+        await page.locator("#tabFocus").click();
+        await page.locator("#startBtn").click();
+        await expireRegularTimer(page);
+        await page.locator("#completeBtn").click();
+        await keepReviewedSession(page);
+        expect(await getState(page)).toMatchObject({ petLevel: 3, petStressed: false, petStressFailures: 0 });
     });
 
-    test("all pets render in normal and sad forms", async ({ appPage }) => {
+    test("all pet appearances render in the stressed Baby form", async ({ appPage }) => {
+        test.setTimeout(60_000);
         const { page } = appPage;
-        await openFresh(page);
+        await openFresh(page, { petLevel: 1, petStressed: true });
         await page.getByRole("button", { name: "Settings", exact: true }).click();
         const pets = ["dragon", "dog", "cat", "chicken", "phoenix", "owl", "fox", "wolf", "bunny", "turtle"];
 
         for (const pet of pets) {
             await page.locator("#petAppearanceSelect").selectOption(pet);
             await page.getByRole("button", { name: "Pet", exact: true }).click();
-            await expect(page.locator(".pet-sketch svg")).toBeVisible();
-            const state = await getState(page);
-            await seedState(page, { ...state, activeTab: "pet", petStressDistractions: 9 });
+            await expect(page.locator(".pet-sketch img.pet-art")).toBeVisible();
+            await expect.poll(() => page.locator(".pet-sketch img.pet-art").evaluate(image => image.naturalWidth)).toBe(320);
             await expect(page.locator(".pet-portrait")).toHaveAttribute("data-mood", "sad");
             await page.getByRole("button", { name: "Settings", exact: true }).click();
         }
+    });
+
+    test("all 80 pet illustrations decode", async ({ appPage: { page } }) => {
+        await openFresh(page);
+        const definitions = await page.evaluate(async () => {
+            const { petArtwork } = await import("/pet-art.js");
+            const urls = [];
+            for (const pet of ["dragon", "dog", "cat", "chicken", "phoenix", "owl", "fox", "wolf", "bunny", "turtle"]) {
+                for (const stage of ["baby", "teen", "adult", "evolved", "full"]) {
+                    const moods = ["evolved", "full"].includes(stage) ? ["steady"] : ["steady", "sad"];
+                    for (const mood of moods) {
+                        const template = document.createElement("template");
+                        template.innerHTML = petArtwork(pet, stage, mood);
+                        urls.push(template.content.firstElementChild.getAttribute("src"));
+                    }
+                }
+            }
+            return Promise.all(urls.map(async url => {
+                const image = new Image();
+                image.src = url;
+                await image.decode();
+                return { url, width: image.naturalWidth, height: image.naturalHeight };
+            }));
+        });
+        expect(definitions).toHaveLength(80);
+        expect(new Set(definitions.map(image => image.url)).size).toBe(80);
+        expect(definitions.every(({ width, height }) => width === 320 && height === 320)).toBe(true);
     });
 
     test("parking lot caps, deduplicates, persists, dismisses, and clears", async ({ appPage }) => {

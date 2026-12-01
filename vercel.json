@@ -7,7 +7,7 @@
                 "X-Frame-Options": "DENY",
                 "Referrer-Policy": "strict-origin-when-cross-origin",
                 "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
-                "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; connect-src 'self' https://worldtimeapi.org; media-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+                "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; frame-src https://open.spotify.com; connect-src 'self' https://worldtimeapi.org; media-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
             },
             "continue": true
         },
@@ -22,18 +22,6 @@
         {
             "src": "/login\\.html",
             "dest": "/friction_html.html"
-        },
-        {
-            "src": "/system-builder\\.html/?",
-            "dest": "/system-builder-testing.html"
-        },
-        {
-            "src": "/system-builder\\.js/?",
-            "status": 404
-        },
-        {
-            "src": "/system-builder\\.css/?",
-            "status": 404
         },
         {
             "src": "/(access-control|supabaseConfig|loginJS)\\.js",
