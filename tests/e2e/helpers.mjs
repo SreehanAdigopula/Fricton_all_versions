@@ -32,7 +32,10 @@ export const test = base.extend({
 
 export { expect };
 
-export async function mockExternalServices(page) {
+export async function mockExternalServices(page, { skipGuide = true } = {}) {
+    if (skipGuide) await page.addInitScript(() => {
+        try { localStorage.setItem("friction-guide-seen", "seen"); } catch { /* Storage tests may deny this. */ }
+    });
     await page.route("**/api/validate-playlist?*", async (route) => {
         const { searchParams } = new URL(route.request().url());
         const id = searchParams.get("id");

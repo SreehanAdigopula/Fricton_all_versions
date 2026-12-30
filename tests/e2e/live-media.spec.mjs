@@ -2,6 +2,11 @@ import { expect, test } from "@playwright/test";
 
 test.use({ video: "off" });
 
+test.beforeEach(async ({ page }) => {
+    // The first-visit tour covers the page, so mark it seen.
+    await page.addInitScript(() => localStorage.setItem("friction-guide-seen", "seen"));
+});
+
 test("live Spotify Nature Sounds playlist can start preview playback", async ({ page }) => {
     await page.goto("/friction_html.html", { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Focus", exact: true }).click();

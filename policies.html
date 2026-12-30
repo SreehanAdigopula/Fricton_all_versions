@@ -3,20 +3,20 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Friction Privacy and Prototype Use</title>
+    <title>Friction Privacy and Terms</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Patrick+Hand&display=swap" rel="stylesheet">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="fictioncss.css">
+    <link rel="stylesheet" href="fictioncss.css?v=rules-cards">
 </head>
 <body class="info-page shapes-doodles">
     <main class="info-shell">
         <section class="hero-board wobble-xl pin-card info-hero">
             <div class="hero-copy">
                 <p class="scribble-label">Friction Desk Notes</p>
-                <h1>Privacy &amp; Prototype Use</h1>
-                <p class="hero-subtitle">How this browser-based study prototype saves data and contacts other services. Updated November 30, 2026.</p>
+                <h1>Privacy &amp; Terms</h1>
+                <p class="hero-subtitle">What Friction saves, when it contacts other services, and what to expect when you use it. Updated December 30, 2026.</p>
             </div>
             <aside class="hero-note wobble-md rotate-right">
                 <span class="tape tape-top"></span>
@@ -30,9 +30,12 @@
                 <p class="scribble-label">What Friction Saves</p>
                 <ul class="policy-list">
                     <li><strong>Timer and notifications.</strong> Floating Focus shares the timer across Friction views. The panel’s position stays on the current page. If you allow browser notifications, Friction can show a generic time-up alert on your device.</li>
-                    <li><strong>In this browser:</strong> Friction saves session and timer state, completion and failure history, distraction and break counts, adaptive notes, pet progress, themes and settings, selected media links, parked thoughts, and task information.</li>
+                    <li><strong>In this browser:</strong> Friction saves session and timer state, completion and failure history, distraction and break counts, adaptive notes, pet progress, themes and settings, selected media links, parked thoughts, task information, and your latest note from Talk to yourself like a friend.</li>
+                    <li><strong>Tutorial and hints.</strong> Friction remembers in this browser whether you opened or dismissed the tutorial prompt and whether you dismissed the return-to-Focus suggestion.</li>
                     <li><strong>Previous Sessions.</strong> Kept sessions store their type, outcome, end time, planned duration, and counts in this browser. Kept System sessions also store the plan, action, and checklist result when applicable. Deleted reviews keep their timestamp, type, and deleted status. An early end is recorded only if you choose to add it to Previous Sessions. That entry stores the timestamp, session type, and Ended early status.</li>
-                    <li><strong>Thought Parking Lot:</strong> Section names, saved items, and task completion stay in this browser. Dismiss removes individual items, Clear empties the chosen section, and Delete Section removes a custom section and its items.</li>
+                    <li><strong>Thought Parking Lot.</strong> Section names, saved items, and task completion stay in this browser. Dismiss removes one item, Clear asks before emptying a section, and Delete Section removes the custom section and its items.</li>
+                    <li><strong>Focus progress.</strong> Friction saves pinned advice, restart bookmarks, daily streaks and freezes, and the starting tool and local start hour for kept sessions. The weekly study recap uses this browser’s history.</li>
+                    <li><strong>Shared start links.</strong> The link contains the scheduled time, duration, and any task label you add. Anyone with the link can read those details. Each person’s timer, distractions, breaks, and results are tracked separately in their browser.</li>
                     <li><strong>Linked to-dos.</strong> Kept To-Do sessions retain the task text and result in Previous Sessions. If you activate a system from a to-do, Friction saves the link in this browser so a completed plan can check off its source task. Removing the task leaves kept history and any activated plan available.</li>
                     <li><strong>System Builder.</strong> Activated plans, checklists, check-ins, and dated status changes stay in this browser. A draft stays open when you switch app tabs and needs to be activated to save as a plan. Checking the final core action records completion. Reopening keeps earlier status changes and sessions.</li>
                     <li><strong>Storage scope.</strong> Friction uses local browser storage. Progress is specific to the site address and browser profile, with no Friction account or cross-device sync. The playlist checker receives the media ID and type only.</li>
@@ -43,14 +46,19 @@
                 <p class="scribble-label">Access, Deletion &amp; Loss</p>
                 <ul class="policy-list">
                     <li><strong>Shared browser:</strong> Anyone with access to the same unlocked browser profile can read or change saved Friction data. Friction does not encrypt its local storage or protect it with a password. Avoid entering sensitive information.</li>
+                    <li><strong>Backup files.</strong> Downloads contain saved tasks, systems, session history, settings, notes, pet progress, streaks, and bookmarks in a readable JSON file. The download and import happen in your browser. Keep the file somewhere you trust. Import previews the contents and replaces local data only after you confirm. Restored timers start idle.</li>
                     <li><strong>Reset Week:</strong> Confirming with RESET clears weekly Focus counters, ends an open session, and restores the pet’s highest saved level and growth progress. Lifetime stats, Previous Sessions, and systems stay in this browser. The app stores a pet growth checkpoint when a level is lost.</li>
                     <li><strong>Delete System:</strong> Deleting a system removes the plan, its check-ins, and its status history from this browser. Kept Focus history still shows the name and action recorded when the session ran.</li>
-                    <li><strong>Delete:</strong> Settings → Reset Local Data requires the exact word CLEAR, then removes the focus app and System Builder records from this browser. It does not clear unrelated browser data or data held by other services.</li>
-                    <li><strong>Data loss.</strong> Clearing site data, using a private or temporary tab, changing the site address, or blocked storage can erase or prevent saved progress. Browser storage holds the only copy of your study progress.</li>
+                    <li><strong>Permanent reset.</strong> In Settings, <strong>Reset Local Data</strong> offers <strong>Download backup first</strong>. Typing <strong>CLEAR</strong> and confirming removes Friction’s saved records, including the friend note, streak data, systems, and tutorial preference from this browser. Any files you downloaded and data at other services stay where they are.</li>
+                    <li><strong>Data loss and recovery.</strong> Clearing site data, using a private or temporary tab, changing addresses, or blocked storage can erase or prevent saved progress. A downloaded backup is a separate copy. To restore it, go to <strong>Settings → Backup and restore → Choose backup file</strong>.</li>
                 </ul>
-                <p class="scribble-label policy-subheading">Prototype Use</p>
+                <h2 class="scribble-label policy-subheading" id="terms">Prototype Terms of Use</h2>
                 <ul class="policy-list">
                     <li>Friction is a student prototype. Timers, media, and saved progress can fail or change, and it does not promise better grades or productivity.</li>
+                    <li>Use Friction for study and planning. Share only task labels you’re comfortable making visible to anyone who has the link. Use media and feedback services under their own terms.</li>
+                    <li>Friction is provided “as is” and “as available,” without warranties. It may have errors, lose saved data, or stop working.</li>
+                    <li>These terms may change. The date at the top of this page shows the latest update.</li>
+                    <li>Feedback you submit is stored in Google Forms and read by the people who maintain Friction. Leave out names, passwords, and other personal details.</li>
                     <li>Use <a href="app-rules.html">App Rules</a> for feature instructions. Send questions about these policies through the <a href="https://docs.google.com/forms/d/e/1FAIpQLSf4PdK-JP6FYF6TwuzfrzJkB_G1odhQgsdREWBqOr_Fbipi5A/viewform" target="_blank" rel="noopener noreferrer">feedback form</a>.</li>
                 </ul>
             </article>
@@ -58,7 +66,7 @@
             <article class="board-card wobble-lg rotate-right">
                 <p class="scribble-label">Requests to Other Services</p>
                 <ul class="policy-list">
-                    <li><strong>Site and fonts:</strong> Opening Friction requests pages and files from its Vercel host and font files from Google Fonts. Those providers can receive ordinary request information such as your IP address.</li>
+                    <li><strong>Site and fonts.</strong> The hosted app requests pages and files from Vercel. The hosted app and local preview can both request fonts from Google Fonts. These providers can receive ordinary request information such as your IP address.</li>
                     <li><strong>Feedback:</strong> The footer opens an optional Google Form. Google receives the response you submit and handles it under its own privacy policy. Friction does not attach your saved sessions, thoughts, or pet progress.</li>
                     <li><strong>Clock.</strong> Friction requests the displayed clock time from WorldTimeAPI's IP endpoint. The service receives the request and can see your IP address. The displayed clock falls back to your device clock. The session countdown uses your device clock.</li>
                     <li><strong>YouTube checks:</strong> When you save or open a custom YouTube link outside the curated picks, Friction sends its video or playlist ID to its own endpoint. The endpoint requests public status and Music category information from the YouTube Data API. Google receives the IDs and server request information. Saved thoughts, goals, and progress stay out of these checks.</li>

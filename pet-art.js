@@ -16,7 +16,12 @@ const palettes = {
     fox: ["#ffb773", "#e88254", "#fff1d8"],
     wolf: ["#dce4f1", "#9aaac0", "#f7f8ff"],
     bunny: ["#f9e2e8", "#efabc0", "#fff6f8"],
-    turtle: ["#dff2c6", "#94b975", "#f4fadf"]
+    turtle: ["#dff2c6", "#94b975", "#f4fadf"],
+    unicorn: ["#fff0f8", "#d8a8ee", "#ffdf96"],
+    griffin: ["#f8d590", "#bd7b52", "#fff3d5"],
+    panda: ["#fffcf0", "#494555", "#fff5d8"],
+    capybara: ["#e6af79", "#ac734e", "#fff1d0"],
+    axolotl: ["#ffcedd", "#ed88ad", "#fff2f7"]
 };
 
 // Each animal keeps its silhouette and gets its own new palette at both milestones.
@@ -80,7 +85,12 @@ const advancedLooks = {
         full: ["#cde490", "#528c75", "#fbffd4"],
         mantle: "#247273",
         emblem: "M0 -6 L5 -3 V3 L0 6 L-5 3 V-3Z"
-    }
+    },
+    unicorn: { evolved: ["#d3f3ff", "#9ea9ee", "#ffdf96"], full: ["#fff0fc", "#c386e8", "#ffdc79"], mantle: "#7154a6", emblem: "M0 -6 L5 0 L0 6 L-5 0Z" },
+    griffin: { evolved: ["#e1edfc", "#829dd2", "#fff0b4"], full: ["#ffe5a0", "#c57852", "#fff3bd"], mantle: "#874b49", emblem: "M-5 4 L-4 -3 L0 0 L4 -3 L5 4Z" },
+    panda: { evolved: ["#f0ffef", "#536e6a", "#fff4d0"], full: ["#fff8e8", "#535177", "#fff3bf"], mantle: "#4f637e", emblem: "M-2 6 L2 -6 M0 -2 Q-5 -6 -5 -2 Q-5 1 0 -2 M0 2 Q5 -1 6 1 Q5 5 0 2" },
+    capybara: { evolved: ["#d4c0e9", "#8c749e", "#fff4da"], full: ["#f2ba88", "#ad6651", "#fff4cc"], mantle: "#946168", emblem: "M0 6 Q-5 3 -4 -1 Q-3 -4 0 -6 Q3 -4 4 -1 Q5 3 0 6Z" },
+    axolotl: { evolved: ["#b5e5ed", "#679ad1", "#f0fdff"], full: ["#ffd6ec", "#c478b7", "#fff0fd"], mantle: "#9061a6", emblem: "M-5 1 Q-2 -5 1 0 Q4 4 6 -1 M-5 4 Q-2 -1 1 3 Q4 6 6 2" }
 };
 
 export const PET_STRESS_DISTRACTIONS = 9;
@@ -162,8 +172,13 @@ function mammal(pet, colors, stage, sad) {
             + shape("M134 116 Q140 110 144 101 Q151 107 146 119 Q142 127 138 129 Q137 121 134 116Z", pale);
     }
 
-    const body = tail + shape("M52 121 C52 100 63 88 82 89 C103 87 114 103 116 121 Q121 133 108 136 L59 136 Q48 135 52 121Z", base)
+    const teen = stage === stages.teen;
+    const torso = baby ? "M47 124 Q49 105 66 102 Q97 92 113 114 Q124 135 102 138 L61 138 Q46 138 47 124Z"
+        : teen ? "M52 125 Q51 105 65 95 Q85 82 103 97 Q116 110 117 129 Q116 138 102 137 L62 137 Q52 136 52 125Z"
+            : "M52 121 C52 100 63 88 82 89 C103 87 114 103 116 121 Q121 133 108 136 L59 136 Q48 135 52 121Z";
+    const body = tail + shape(torso, base)
         + (baby ? "" : shape("M68 105 Q83 98 98 106 Q103 127 83 131 Q66 130 68 105Z", pale))
+        + (teen ? shape("M59 117 Q62 109 69 113 Q75 119 72 128 Q70 134 63 132 Q57 129 59 117Z", base) : "")
         + shape("M60 130 Q63 121 72 123 Q78 125 78 135 L60 135 M87 135 Q87 123 96 123 Q102 124 106 132 L104 136");
 
     const innerEar = pet === "bunny"
@@ -188,7 +203,7 @@ function mammal(pet, colors, stage, sad) {
     const outfit = full ? mantle(pet, "M57 99 Q69 94 82 105 Q96 94 108 99 L117 121 Q98 128 82 116 Q64 128 48 121Z",
         "M52 119 Q67 122 82 112 Q99 123 113 119", 82, 114) : "";
     return group(body + outfit, `translate(82 135) scale(${stage.body} 1) translate(-82 -135)`)
-        + group(head, `translate(82 ${sad ? 78 : 74}) rotate(${sad ? -9 : 0}) scale(${stage.head}) translate(-82 -74)`);
+        + group(head, `translate(82 ${sad ? 78 : baby ? 80 : 74}) rotate(${sad ? -9 : teen ? 7 : 0}) scale(${stage.head}) translate(-82 -74)`);
 }
 
 function bird(pet, colors, stage, sad) {
@@ -212,7 +227,9 @@ function bird(pet, colors, stage, sad) {
         : "";
     const wings = wing + (full ? group(wing, "translate(160 0) scale(-1 1)") : "");
     const body = wings + plumes + shape("M51 117 C44 101 52 82 68 78 Q89 69 110 89 Q126 104 116 122 Q101 140 74 134 Q56 130 51 117Z", base)
-        + shape("M86 98 C97 92 111 98 110 109 Q104 121 88 123 Q83 120 93 110 Q84 113 82 108Z", phoenix ? accent : pale)
+        + shape(baby ? "M88 108 Q98 102 105 109 Q104 118 93 120Z"
+            : adult ? "M86 98 C97 92 111 98 110 109 Q104 121 88 123 Q83 120 93 110 Q84 113 82 108Z"
+                : "M82 101 Q100 92 115 99 Q108 116 88 120 Q91 113 84 113Z", phoenix ? accent : pale)
         + (adult ? shape("M100 103 q-4 9 -10 11") : "")
         + shape("M68 132 l-2 8 m-7 1 7 -3 8 3 M87 135 l0 5 m-7 2 7 -3 8 3", "none");
     let crest = "";
@@ -235,7 +252,7 @@ function bird(pet, colors, stage, sad) {
     const outfit = full ? mantle(pet, "M55 91 Q66 95 77 101 Q94 96 107 92 L119 110 Q102 124 77 114 Q61 121 50 111Z",
         "M54 109 Q65 116 77 109 Q99 120 114 109", 77, 109) : "";
     return group(body + outfit, `translate(82 141) scale(${stage.body} 1) translate(-82 -141)`)
-        + group(head, `translate(79 ${sad ? 76 : 70}) rotate(${sad ? -11 : 0}) scale(${stage.head}) translate(-79 -70)`);
+        + group(head, `translate(79 ${sad ? 76 : baby ? 76 : 70}) rotate(${sad ? -11 : stage === stages.teen ? 6 : 0}) scale(${stage.head}) translate(-79 -70)`);
 }
 
 function dragon(colors, stage, sad) {
@@ -247,7 +264,7 @@ function dragon(colors, stage, sad) {
         ? "M100 99 Q117 73 126 75 L123 99 L114 93 L106 110Z"
         : adult
             ? "M96 103 Q114 64 143 53 Q143 70 136 87 Q129 77 123 99 Q117 90 111 112Z"
-            : "M98 101 Q116 67 135 64 Q136 76 127 94 Q121 87 114 105 Q108 97 105 109Z";
+        : "M98 101 Q116 67 135 64 Q136 76 127 94 Q121 87 114 105 Q108 97 105 109Z";
     const body = shape("M94 122 Q121 135 137 112 L137 104 L148 108 Q143 132 126 138 Q108 143 91 131Z", base)
         + shape(wing, accent)
         + shape("M55 119 C52 103 62 85 79 85 Q101 81 112 107 Q121 132 98 137 L62 135 Q51 132 55 119Z", base)
@@ -259,7 +276,7 @@ function dragon(colors, stage, sad) {
         + shape("M39 75 Q50 66 69 76 Q80 83 71 93 Q60 102 47 92 Q35 86 39 75Z", pale)
         + (happy ? oval(91, 80, 5, 3, "#f28594") : "")
         + eyes(58, 89, 66, sad, happy) + dot(49, 80, 2.1) + mouth(58, 88, sad, happy)
-        + (adult ? shape("M70 48 l4 9 M80 49 l3 7") : "");
+        + (adult ? shape("M70 48 l4 9 M80 49 l3 7") : stage === stages.teen ? shape("M71 48 l4 7") : "");
     const outfit = full ? mantle("dragon", "M59 99 Q69 97 79 106 Q93 96 107 99 L117 120 Q101 126 80 117 Q66 126 51 121Z",
         "M56 118 Q69 120 79 112 Q100 122 113 117", 79, 114) : "";
     return group(body + outfit, `translate(82 139) scale(${stage.body} 1) translate(-82 -139)`)
@@ -270,7 +287,9 @@ function turtle(colors, stage, sad) {
     const [base, accent, pale] = colors;
     const full = stage === stages.full;
     const happy = full && !sad;
-    const shell = shape("M40 111 Q36 92 54 72 Q73 50 105 63 Q128 71 132 99 Q134 120 106 123 L58 122 Q43 121 40 111Z", accent)
+    const shell = shape(stage === stages.baby ? "M40 111 Q38 86 60 76 Q84 65 110 76 Q129 86 132 106 Q130 124 106 123 L58 122 Q43 121 40 111Z"
+        : stage === stages.teen ? "M40 111 Q35 94 51 78 Q67 62 96 65 Q125 68 132 99 Q134 120 106 123 L58 122 Q43 121 40 111Z"
+            : "M40 111 Q36 92 54 72 Q73 50 105 63 Q128 71 132 99 Q134 120 106 123 L58 122 Q43 121 40 111Z", accent)
         + shape("M41 107 Q76 115 131 103 L129 115 Q93 127 51 120Z", pale)
         + (stage === stages.baby ? shape("M58 92 Q80 69 107 83") : shape("M60 79 L79 85 L89 68 M79 85 L77 109 M79 85 L105 91 L123 81 M105 91 L110 109"))
         + ([stages.adult, stages.evolved, stages.full].includes(stage) ? shape("M59 80 L50 103 M103 64 L105 91") : "");
@@ -284,13 +303,84 @@ function turtle(colors, stage, sad) {
         + group(head, `translate(${sad ? 45 : 40} ${sad ? 108 : 102}) rotate(${sad ? -8 : 0}) scale(${stage.head}) translate(-40 -102)`);
 }
 
+function youngPanda([base, accent, pale], stage, sad) {
+    const baby = stage === stages.baby;
+    const teen = stage === stages.teen;
+    const headY = baby ? 79 : teen ? 69 : 66;
+    const headWidth = baby ? 40 : teen ? 34 : 37;
+    const face = oval(80 - headWidth + 7, headY - 22, baby ? 14 : 11, 12, accent)
+        + oval(80 + headWidth - 7, headY - 22, baby ? 14 : 11, 12, accent)
+        + oval(80, headY, headWidth, baby ? 29 : 27, base)
+        + group(oval(0, 0, baby ? 11 : 9, 12, accent), `translate(64 ${headY + 2}) rotate(24)`)
+        + group(oval(0, 0, baby ? 11 : 9, 12, accent), `translate(96 ${headY + 2}) rotate(-24)`)
+        + (sad ? `<path d="M61 ${headY + 2} q3 -3 6 0 M93 ${headY + 2} q3 -3 6 0" fill="none" stroke="${pale}" stroke-width="2"/>`
+            : dot(64, headY, 2.7, pale) + dot(96, headY, 2.7, pale))
+        + dot(80, headY + 9, 3.5) + mouth(80, headY + 14, sad, false);
+    const body = baby ? oval(80, 116, 32, 20, base) : teen ? oval(80, 112, 29, 28, base) : oval(80, 111, 40, 28, accent) + oval(80, 117, 27, 20, base);
+    const feet = oval(baby ? 53 : 57, 134, baby ? 13 : 12, 7, accent) + oval(baby ? 107 : 103, 134, baby ? 13 : 12, 7, accent);
+    const bamboo = teen ? shape("M117 119 L128 78", "none") + shape("M125 90 Q127 77 138 76 Q137 86 125 90Z M122 100 Q112 94 114 85 Q122 89 122 100Z", "#9ac789") : "";
+    const paws = oval(baby ? 48 : teen ? 56 : 49, baby ? 113 : teen ? 119 : 108, 10, 10, accent)
+        + oval(baby ? 112 : teen ? 114 : 111, baby ? 113 : teen ? 107 : 108, 10, 10, accent);
+    const pads = baby ? oval(53, 134, 5, 3, "#eebfc3") + oval(107, 134, 5, 3, "#eebfc3") : "";
+    return feet + body + pads + bamboo + paws + group(face, `rotate(${sad ? -6 : teen ? 8 : 0} 80 ${headY})`);
+}
+
+function newCompanion(pet, colors, stage, sad) {
+    const [base, accent, pale] = colors;
+    const full = stage === stages.full;
+    const happy = full && !sad;
+    const baby = stage === stages.baby;
+    const teen = stage === stages.teen;
+    if (pet === "panda" && (baby || teen || stage === stages.adult)) return youngPanda(colors, stage, sad);
+    const feet = oval(58, 128, 13, 8, accent) + oval(100, 128, 13, 8, accent);
+    let body = feet + oval(79, 110, 34, 23, base);
+    let head;
+    if (pet === "unicorn") {
+        body = shape("M105 113 Q138 98 135 123 Q131 137 114 129Z", accent) + body;
+        head = shape("M47 77 Q35 50 59 38 Q81 21 104 39 Q127 42 119 73 L110 94Z", accent)
+            + shape("M51 69 L49 45 Q58 39 66 57 L91 54 Q101 39 108 48 L107 65 Q116 82 100 96 Q79 109 55 96 Q42 87 51 69Z", base)
+            + shape(baby ? "M72 52 L79 38 L86 52Z" : teen ? "M70 52 L79 29 L87 52Z" : "M69 52 L79 21 L88 52Z", pale)
+            + (baby ? "" : shape("M74 40 L85 46")) + eyes(63, 96, 77, sad, happy) + mouth(80, 86, sad, happy);
+    } else if (pet === "griffin") {
+        const wing = shape(baby ? "M60 115 Q41 113 39 94 Q59 95 72 113Z"
+            : teen ? "M59 110 Q28 105 21 75 Q49 77 62 98 L78 117Z"
+                : "M59 110 Q26 104 16 64 Q34 67 49 84 Q62 94 78 117Z", accent);
+        body = wing + group(wing, "translate(160 0) scale(-1 1)") + body;
+        head = shape("M46 74 L44 45 L63 54 Q79 43 96 54 L114 42 L114 64 Q127 84 109 97 Q74 113 50 94Z", pale)
+            + eyes(62, 96, 73, sad, happy) + shape("M70 82 Q80 77 90 82 L83 94 Q77 97 70 82Z", "#f3ad65");
+    } else if (pet === "panda") {
+        head = oval(50, 54, 13, 14, accent) + oval(110, 54, 13, 14, accent) + oval(80, 77, 39, 30, base)
+            + group(oval(0, 0, 10, 13, accent), "translate(63 78) rotate(24)")
+            + group(oval(0, 0, 10, 13, accent), "translate(97 78) rotate(-24)")
+            + dot(63, 76, 2.5, pale) + dot(97, 76, 2.5, pale) + dot(80, 85, 4) + mouth(80, 92, sad, happy);
+    } else if (pet === "capybara") {
+        head = oval(55, 56, baby ? 11 : 9, 10, accent) + oval(97, 54, baby ? 11 : 9, 10, accent)
+            + shape("M47 71 Q48 51 75 54 Q103 51 112 68 L123 78 Q131 94 110 101 L59 103 Q42 98 47 71Z", base)
+            + oval(108, 86, baby ? 12 : teen ? 14 : 17, 10, accent) + eyes(63, 94, 76, sad, happy) + dot(118, 84, 2.7) + shape(sad ? "M105 92 Q111 88 117 92" : "M105 90 Q111 95 117 90");
+    } else {
+        const gills = shape(baby ? "M51 65 Q36 61 32 48 Q45 48 53 58 Q32 68 31 81 Q43 83 54 73Z"
+            : teen ? "M49 66 Q31 59 26 47 Q40 46 51 58 Q30 64 23 72 Q34 80 48 75 Q31 85 31 94 Q43 93 55 82Z"
+                : "M49 66 Q29 57 23 43 Q37 43 51 58 Q27 63 19 71 Q32 82 48 75 Q28 84 27 98 Q42 97 55 82Z", accent);
+        body = shape("M104 117 Q130 120 142 99 Q148 119 123 131 L99 131Z", accent) + body;
+        head = gills + group(gills, "translate(160 0) scale(-1 1)") + oval(80, 76, 38, 29, base)
+            + oval(57, 85, 7, 3, accent) + oval(103, 85, 7, 3, accent) + eyes(64, 96, 74, sad, happy) + mouth(80, 84, sad, happy);
+    }
+    const outfit = full ? mantle(pet, "M52 105 Q66 96 80 108 Q94 96 108 104 L118 122 Q97 133 80 119 Q64 131 43 122Z",
+        "M48 119 Q65 129 80 116 Q98 129 113 119", 80, 114) : "";
+    const pawY = 133 - 23 * stage.body;
+    const paws = pet === "panda" ? oval(47, pawY, 10, 10, accent) + oval(111, pawY, 10, 10, accent) : "";
+    return group(body, `translate(80 133) scale(1 ${stage.body}) translate(-80 -133)`)
+        + outfit + paws + group(head, `translate(80 ${baby ? 108 : 101}) rotate(${teen ? 7 : 0}) scale(${stage.head}) translate(-80 -101)`);
+}
+
 function drawPet(pet, stage, sad) {
     const colors = stage === stages.full ? advancedLooks[pet].full
         : stage === stages.evolved ? advancedLooks[pet].evolved : palettes[pet];
     if (Object.hasOwn(mammalEars, pet)) return mammal(pet, colors, stage, sad);
     if (pet === "dragon") return dragon(colors, stage, sad);
     if (pet === "turtle") return turtle(colors, stage, sad);
-    return bird(pet, colors, stage, sad);
+    if (["chicken", "phoenix", "owl"].includes(pet)) return bird(pet, colors, stage, sad);
+    return newCompanion(pet, colors, stage, sad);
 }
 
 export function petSketch(pet, age, mood) {

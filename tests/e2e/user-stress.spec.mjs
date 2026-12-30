@@ -142,3 +142,77 @@ test("pasting a long reference into Parking Lot keeps a narrow window usable", a
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     expect(fits).toBe(true);
 });
+
+test("a draft survives a section deleted in another tab and waits for a destination", async ({ appPage: { page } }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    const id = "list-deadbeef";
+    const name = "LongUnbrokenSectionName".repeat(2).slice(0, 40);
+    await openFresh(page, { activeTab: "focus", parkingSections: [{ id, name, items: [] }] });
+    await page.locator("#parkingSection").selectOption(id);
+    const title = await page.locator("#parkingSectionTitle").boundingBox();
+    expect(title.x + title.width).toBeLessThanOrEqual(320);
+    const add = await page.locator("#newParkingSection").boundingBox();
+    expect(add.x + add.width).toBeLessThanOrEqual(320);
+    const draft = page.locator("#parkingLotInput");
+    await draft.fill("Keep this draft");
+    const other = await page.context().newPage();
+    try {
+        await mockExternalServices(other);
+        await other.goto("/friction_html.html#focus-session", { waitUntil: "domcontentloaded" });
+        await other.locator("#parkingSection").selectOption(id);
+        await other.locator("#deleteParkingSection").click();
+        await expect(page.locator(`#parkingSection option[value="${id}"]`)).toHaveCount(0);
+        await draft.press("Enter");
+        await expect(draft).toHaveValue("Keep this draft");
+        expect((await getState(page)).parkingLot).toEqual([]);
+        await page.locator("#parkingSection").selectOption("thoughts");
+        await draft.press("Enter");
+        await expect(page.locator("#parkingLotList")).toContainText("Keep this draft");
+    } finally {
+        await other.close();
+    }
+});
+
+test("damaged settings fields do not discard readable tasks, history, or thoughts", async ({ appPage: { page } }) => {
+    await openFresh(page, {
+        activeTab: "focus", settings: null, focusEnvironment: null, adaptiveProfile: null,
+        parkingLot: ["Keep the notes"], taskParking: ["Finish the chapter"],
+        sessionHistory: [{ endedAt: Date.now(), minutes: 25, result: "completed" }]
+    });
+    await expect(page.locator("#parkingLotList")).toContainText("Keep the notes");
+    await page.locator("#parkingSection").selectOption("tasks");
+    await expect(page.locator("#parkingLotList")).toContainText("Finish the chapter");
+    await page.locator("#tabSessions").click();
+    await expect(page.locator("#sessionHistoryList")).toContainText("Completed");
+});
+
+test("two queued distraction clicks both count and a stale Break click cannot resume", async ({ appPage: { page } }) => {
+    await openFresh(page, { activeTab: "focus" });
+    await page.locator("#startBtn").click();
+    const other = await page.context().newPage();
+    try {
+        await mockExternalServices(other);
+        await other.goto("/friction_html.html#focus-session", { waitUntil: "domcontentloaded" });
+        await expect(other.locator("#distractedBtn")).toBeEnabled();
+        const queueBoth = async (button) => {
+            await page.evaluate(() => new Promise(resolve => {
+                navigator.locks.request("friction-system-builder-v1", () => new Promise(release => {
+                    window.releaseFocusTestLock = release;
+                    resolve();
+                }));
+            }));
+            try {
+                await Promise.all([page.locator(button).click(), other.locator(button).click()]);
+            } finally {
+                await page.evaluate(() => window.releaseFocusTestLock());
+            }
+        };
+        await queueBoth("#distractedBtn");
+        await expect.poll(async () => (await getState(page)).currentDistractionCount).toBe(2);
+        await queueBoth("#breakBtn");
+        await expect.poll(() => getState(page)).toMatchObject({ sessionState: "paused", currentBreakCount: 1 });
+        await expect(other.locator("#breakBtn")).toHaveText("Resume");
+    } finally {
+        await other.close();
+    }
+});
