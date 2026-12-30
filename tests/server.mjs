@@ -15,6 +15,7 @@ const publicFiles = new Set([
     "friction_html.html",
     "pet-art.js",
     "focus-mini.js",
+    "focus-progress.js",
     "focus-ui.css",
     "study-media.js",
     "policies.html",

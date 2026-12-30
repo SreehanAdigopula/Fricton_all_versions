@@ -1,16 +1,10 @@
-import { dismissCompletion, openFocusSession, saveFinishedTodoSystems, startSystemSession } from "./frictionJS.js?v=studio1";
+import { dismissCompletion, openFocusSession, saveFinishedTodoSystems, startSystemSession, systemRestartBookmark } from "./frictionJS.js?v=shared-session";
 import {
     APP_KEY, SYSTEM_KEY, SYSTEM_STATUSES, finishSystemIfReady, getSystemChecklist, getSystemStatus, isTodoId,
-    readCreditReceipts, readSystemStatusHistory, readTodoTasks, setSystemStatus, systemLines
+    readSystemStatusHistory, readTodoTasks, setSystemStatus, systemLines,
+    MAX_SYSTEMS, obstacles, sanitizeSystemStore
 } from "./system-progress.js";
 
-const MAX_SYSTEMS = 20;
-const obstacles = [
-    "The task feels too large", "I do not know where to begin", "My phone distracts me",
-    "I procrastinate until it is too late", "I lose motivation after a few days", "Schoolwork makes me too tired",
-    "My schedule changes frequently", "I create unrealistic plans", "Missing one day makes me give up",
-    "I forget what I planned", "I do not see progress quickly", "My work environment is not helpful"
-];
 const spellingCorrections = {
     "teh": "the", "thier": "their", "recieve": "receive", "becuase": "because", "bcuz": "because",
     "definately": "definitely", "seperate": "separate", "enviroment": "environment", "enviornment": "environment",
@@ -136,6 +130,7 @@ function reloadChecklist() {
         const previousIndex = [...selector.options].findIndex(option =>
             option.value === selected?.value && option.textContent === selected.textContent);
         if (previousIndex !== -1) selector.selectedIndex = previousIndex;
+        renderDailyBookmark(activeSystemId);
     } else if (!$("#reviewSystemView").hidden) {
         const reviewed = findSystem(reviewSystemId);
         if (!reviewed) showDashboard();
@@ -144,14 +139,14 @@ function reloadChecklist() {
 }
 
 function loadStore() {
-    try { return sanitizeStore(JSON.parse(localStorage.getItem(SYSTEM_KEY) || "{}")); }
+    try { return sanitizeSystemStore(JSON.parse(localStorage.getItem(SYSTEM_KEY) || "{}")); }
     catch { return null; }
 }
 function updateStore(change) {
     const commit = () => {
         if (!temporaryStore) store = loadStore() ?? store;
         if (change() === false) return null;
-        store = sanitizeStore(store);
+        store = sanitizeSystemStore(store);
         store.systems.forEach(finishSystemIfReady);
         temporaryStore = !writeStorage(SYSTEM_KEY, store);
         if (!temporaryStore) saveFinishedTodoSystems(store.systems);
@@ -187,54 +182,6 @@ function getAppState() {
     } catch {
         return {};
     }
-}
-function sanitizeStore(rawStore) {
-    rawStore = rawStore && typeof rawStore === "object" ? rawStore : {};
-    return {
-        systems: Array.isArray(rawStore.systems)
-            ? rawStore.systems.map(sanitizeSystemRecord).filter(Boolean).slice(0, MAX_SYSTEMS)
-            : [],
-        autocorrectEnabled: rawStore.autocorrectEnabled !== false
-    };
-}
-function sanitizeSystemRecord(rawSystem) {
-    if (!rawSystem || typeof rawSystem !== "object") return null;
-    const fields = ["name", "category", "goal", "why", "startingPoint", "targetOutcome", "targetDate", "deadlineType", "measure", "weeklyHours", "energyTime", "busyReality", "resources", "gaps", "nextStep", "fullAction", "reducedAction", "survivalAction", "days", "trigger", "place", "preparation", "restartProtocol", "reviewDay"];
-    const system = {};
-    fields.forEach(key => { system[key] = clampSystemText(rawSystem[key]); });
-    system.id = /^[0-9]{1,20}$/.test(String(rawSystem.id || "")) ? String(rawSystem.id) : String(Date.now());
-    if (isTodoId(rawSystem.sourceTaskId)) system.sourceTaskId = rawSystem.sourceTaskId;
-    system.milestones = systemLines(rawSystem.milestones);
-    const checklist = getSystemChecklist(rawSystem);
-    system.weeklyActions = checklist.actions;
-    system.environmentRules = systemLines(rawSystem.environmentRules);
-    system.backupPlans = systemLines(rawSystem.backupPlans);
-    system.obstacles = Array.isArray(rawSystem.obstacles) ? [...new Set(rawSystem.obstacles.filter(item => obstacles.includes(item)))] : [];
-    system.completedActions = checklist.completed;
-    const receipts = readCreditReceipts(rawSystem);
-    if (Object.keys(receipts).length) system.creditReceipts = receipts;
-    system.logs = Array.isArray(rawSystem.logs) ? rawSystem.logs.map(sanitizeSystemLog).filter(Boolean).slice(0, 50) : [];
-    system.currentMode = ["Full", "Reduced", "Survival"].includes(rawSystem.currentMode) ? rawSystem.currentMode : "Full";
-    system.currentMilestone = system.milestones.includes(rawSystem.currentMilestone) ? rawSystem.currentMilestone : (system.milestones[0] || system.nextStep);
-    system.createdAt = Number.isFinite(Number(rawSystem.createdAt)) ? Number(rawSystem.createdAt) : Date.now();
-    system.updatedAt = Number.isFinite(Number(rawSystem.updatedAt)) ? Number(rawSystem.updatedAt) : Date.now();
-    system.statusHistory = readSystemStatusHistory(rawSystem);
-    system.status = getSystemStatus(rawSystem, system.statusHistory);
-    return system;
-}
-function sanitizeSystemLog(rawLog) {
-    if (!rawLog || typeof rawLog !== "object") return null;
-    return {
-        completed: rawLog.completed === true,
-        mode: ["Full", "Reduced", "Survival"].includes(rawLog.mode) ? rawLog.mode : "Full",
-        difficulty: ["Easy", "Okay", "Hard"].includes(rawLog.difficulty) ? rawLog.difficulty : "Okay",
-        friction: obstacles.includes(rawLog.friction) || rawLog.friction === "None" ? rawLog.friction : "None",
-        nextAction: clampSystemText(rawLog.nextAction, 220),
-        at: Number.isFinite(Number(rawLog.at)) ? Number(rawLog.at) : Date.now()
-    };
-}
-function clampSystemText(value, limit = 500) {
-    return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
 function setupBuilderAutocorrect() {
     const toggle = $("#autocorrectToggle");
@@ -577,6 +524,7 @@ function openDaily(id) {
                     <span>Focus session action</span>
                     <select data-focus-action>${renderFocusActionOptions(system)}</select>
                 </label>
+                <p data-restart-bookmark hidden></p>
                 <p>Keep a completed session to check off the selected core action.</p>
                 <button class="sketch-btn primary-btn" data-start-focus type="button">Start System Focus Session</button>
             </article>
@@ -595,6 +543,8 @@ function openDaily(id) {
     view.querySelector("[data-back-dashboard]").addEventListener("click", showDashboard);
     view.querySelector("#checkinForm [name=mode]").value = system.currentMode;
     view.querySelectorAll("[data-mode]").forEach(btn => btn.addEventListener("click", () => chooseMode(id, btn.dataset.mode)));
+    view.querySelector("[data-focus-action]").addEventListener("change", () => renderDailyBookmark(id));
+    renderDailyBookmark(id);
     view.querySelector("[data-start-focus]").addEventListener("click", async event => {
         const button = event.currentTarget;
         button.disabled = true;
@@ -710,11 +660,21 @@ async function advanceMilestone(id) {
     $("[data-current-milestone]").textContent = findSystem(id).currentMilestone;
     showToast(saved ? "Milestone advanced." : "Milestone advanced for this tab only.");
 }
+function renderDailyBookmark(id) {
+    const selected = $("[data-focus-action]").selectedOptions[0];
+    const action = selected?.value === "core" ? selected.textContent : $("#todayAction").textContent;
+    const bookmark = systemRestartBookmark(id, action);
+    const target = $("[data-restart-bookmark]");
+    target.hidden = !bookmark;
+    target.textContent = bookmark ? `Pick up here: ${bookmark}` : "";
+}
+
 async function chooseMode(id, mode) {
     const saved = await updateActiveSystem(id, system => { system.currentMode = mode; });
     if (saved === null) return;
     $("#todayMode").textContent = `${mode} Mode`;
     $("#todayAction").textContent = actionForMode(findSystem(id), mode);
+    renderDailyBookmark(id);
     $("#checkinForm [name=mode]").value = mode;
     $("#modeReason").textContent = mode === "Full" ? "You have enough capacity for meaningful progress." : mode === "Reduced" ? "Keep momentum without exhausting yourself." : "Keep the system alive with the smallest real action.";
 }

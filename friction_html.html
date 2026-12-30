@@ -9,14 +9,23 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Patrick+Hand&display=swap" rel="stylesheet">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="fictioncss.css?v=playlist-20261007">
-    <link rel="stylesheet" href="focus-ui.css">
+    <link rel="stylesheet" href="fictioncss.css?v=unstuck">
+    <link rel="stylesheet" href="focus-ui.css?v=shared-session">
     <link rel="stylesheet" href="system-builder.css">
 </head>
 <body>
     <canvas id="sketchFlowCanvas" class="sketch-flow-canvas" aria-hidden="true"></canvas>
+    <aside class="board-card startup-notice" id="appStartup">
+        <h1>Open Friction</h1>
+        <p>If you opened the HTML file directly, open Friction through the local preview.</p>
+        <a href="http://127.0.0.1:4173/friction_html.html">Open local preview</a>
+    </aside>
     <main class="app-shell" id="appShell" hidden>
         <section class="hero-board wobble-xl pin-card">
+            <div class="daily-streak" id="dailyStreak" data-flame="out">
+                <svg viewBox="0 0 24 28" width="25" height="29" aria-hidden="true"><path d="M13 1c1 7-6 7-4 13-2-1-3-3-3-5C2 13 1 16 2 20c1 4 5 7 10 7s9-3 10-8c1-6-3-10-5-12 1 4-1 6-2 6 1-5-1-10-2-12Z"/><path d="M12 17v8m-3-6 6 4m0-4-6 4" data-ice/></svg>
+                <div><strong id="streakCount">0 days</strong><span id="streakDetail">2 freezes · Flame out</span></div>
+            </div>
             <div class="hero-copy">
                 <p class="scribble-label">Welcome Back</p>
                 <div class="brand-lockup">
@@ -51,6 +60,14 @@
         </nav>
 
         <section class="tab-panel is-active" id="panel-home" data-panel="home">
+            <div class="focus-reminder" id="homeReturn" hidden>
+                <strong>Ease back into Focus</strong>
+                <div class="return-actions">
+                    <button class="sketch-btn primary-btn" type="button" id="homeReturnTask" hidden></button>
+                    <button class="sketch-btn secondary-btn" type="button" id="homeReturnFive">Try five minutes</button>
+                    <button class="sketch-btn ghost-btn" type="button" id="dismissHomeReturn">Dismiss</button>
+                </div>
+            </div>
             <div class="panel-grid panel-grid-home">
                 <article class="board-card wobble-lg rotate-left">
                     <span class="tape tape-left"></span>
@@ -92,6 +109,10 @@
                         </div>
                     </div>
                     <p class="sticky-summary" id="weeklyHeadline">0 completed this week</p>
+                    <details class="study-recap" id="studyRecap">
+                        <summary>Weekly study recap</summary>
+                        <div id="studyRecapContent"></div>
+                    </details>
                 </article>
             </div>
 
@@ -176,8 +197,26 @@
                         <p class="mini-label" id="focusSessionType">Focus session</p>
                         <p class="timer-note" id="focusSystemAction" hidden></p>
                     </div>
+                    <div class="focus-reminder" id="focusBookmark" hidden></div>
+                    <div class="focus-reminder" id="focusAdvice" hidden>
+                        <span id="focusAdviceText"></span>
+                        <button class="sketch-btn ghost-btn" type="button" id="clearFocusAdvice">Clear pinned advice</button>
+                    </div>
+                    <div class="focus-reminder" id="focusReturn" hidden>
+                        <strong>Ease back into Focus</strong>
+                        <div class="return-actions">
+                            <button class="sketch-btn primary-btn" type="button" id="returnTask" hidden></button>
+                            <button class="sketch-btn secondary-btn" type="button" id="returnFive">Try five minutes</button>
+                            <button class="sketch-btn ghost-btn" type="button" id="dismissReturn">Dismiss</button>
+                        </div>
+                    </div>
+                    <div class="focus-reminder" id="focusFollowup" hidden>
+                        <button class="sketch-btn secondary-btn" type="button" id="openFocusFollowup">Review parked thoughts and next step</button>
+                    </div>
                     <div class="stack-actions two-up">
                         <button id="startBtn" class="sketch-btn primary-btn">Start Session</button>
+                        <button id="stuckBtn" class="sketch-btn secondary-btn" type="button" aria-haspopup="dialog" hidden>I’m stuck</button>
+                        <button id="openTogether" class="sketch-btn secondary-btn" type="button">Work alongside a friend</button>
                         <button id="focusHomeBtn" class="sketch-btn ghost-btn">Back To Home</button>
                         <button id="clearSystemTaskBtn" class="sketch-btn secondary-btn wide-action" type="button" hidden>Clear System Action</button>
                     </div>
@@ -237,6 +276,7 @@
                             <input aria-label="Item to park" id="parkingLotInput" class="sketch-input" type="text" maxlength="160" placeholder="I should remember to...">
                             <button id="parkThoughtBtn" class="sketch-btn secondary-btn" type="button">Park It</button>
                         </div>
+                        <p class="saved-link-meta" id="parkingDraftStatus" role="status" hidden></p>
                     </div>
                     <div class="parking-lot-notes" aria-live="polite">
                         <div class="parking-lot-head">
@@ -526,6 +566,16 @@
                         <button id="signOutBtn" class="sketch-btn danger-btn" type="button">Reset Local Data</button>
                     </div>
                 </article>
+                <article class="board-card wobble-lg">
+                    <h2 class="card-title">Backup and restore</h2>
+                    <p class="card-copy">Backup files include your progress and personal notes. Keep the file somewhere you trust.</p>
+                    <div class="stack-actions two-up">
+                        <button id="exportFriction" class="sketch-btn primary-btn" type="button">Download backup</button>
+                        <button id="chooseFrictionBackup" class="sketch-btn secondary-btn" type="button">Choose backup file</button>
+                        <input id="importFriction" type="file" accept=".json,application/json" hidden>
+                    </div>
+                    <p id="backupFeedback" role="status"></p>
+                </article>
             </div>
 
             <div class="panel-grid panel-grid-settings">
@@ -544,6 +594,11 @@
                             <option value="wolf">Wolf</option>
                             <option value="bunny">Bunny</option>
                             <option value="turtle">Turtle</option>
+                            <option value="unicorn">Unicorn</option>
+                            <option value="griffin">Griffin</option>
+                            <option value="panda">Panda</option>
+                            <option value="capybara">Capybara</option>
+                            <option value="axolotl">Axolotl</option>
                         </select>
                     </label>
                 </article>
@@ -678,15 +733,219 @@
             <p>Need the ground rules or help?</p>
             <nav aria-label="Rules and policy links">
                 <a href="app-rules.html">App Rules</a>
-                <a href="policies.html">Policies</a>
+                <a href="policies.html">Privacy &amp; Terms</a>
                 <a href="https://docs.google.com/forms/d/e/1FAIpQLSf4PdK-JP6FYF6TwuzfrzJkB_G1odhQgsdREWBqOr_Fbipi5A/viewform" target="_blank" rel="noopener noreferrer">Questions &amp; feedback form</a>
             </nav>
         </footer>
     </main>
 
+    <div class="guide-launcher" id="guideLauncher" hidden>
+        <button class="guide-hint" id="guideHint" type="button" hidden>
+            <span><strong>Take a quick tour</strong><small>Click this arrow to dismiss</small></span><span aria-hidden="true">→</span>
+        </button>
+        <button class="sketch-btn guide-button" id="guideButton" type="button" aria-label="Open Friction tutorial" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V4m-8 8H2m18 0h2m-13 3h6"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="11" r=".65"/><circle cx="15" cy="11" r=".65"/></svg>
+        </button>
+    </div>
+    <dialog class="guide-dialog" id="guideDialog" aria-labelledby="guideTitle" aria-describedby="guideCopy">
+        <div id="guideSpotlight" class="guide-spotlight" aria-hidden="true"></div>
+        <article class="guide-card" id="guideCard">
+            <div class="guide-meta"><span id="guideStep"></span><button class="sketch-btn ghost-btn" type="button" id="guideSkip">Skip tour</button></div>
+            <h2 id="guideTitle" tabindex="-1"></h2>
+            <p id="guideCopy"></p>
+            <div class="guide-actions">
+                <a href="app-rules.html" class="sketch-btn ghost-btn" id="guideRules" hidden>App Rules</a>
+                <button class="sketch-btn ghost-btn" type="button" id="guideBack">Back</button>
+                <button class="sketch-btn primary-btn" type="button" id="guideNext">Next</button>
+            </div>
+        </article>
+    </dialog>
+
     <div class="storage-toast wobble-md" id="storageToast" hidden>
         Progress is running in temporary mode because local saving is blocked in this browser tab.
     </div>
+
+    <dialog class="stuck-dialog wobble-lg" id="stuckDialog" aria-labelledby="stuckTitle">
+        <h2 id="stuckTitle" tabindex="-1">I’m stuck</h2>
+        <div class="stuck-step" data-stuck-step="choices">
+            <button class="sketch-btn secondary-btn" id="stuckSuggest" type="button">Help me pick a tool</button>
+            <div class="stuck-choices">
+                <button class="sketch-btn ghost-btn" type="button" data-stuck-choice="messy">
+                    <strong>Start messy</strong>
+                    <span>When you’re waiting to get it right.</span>
+                </button>
+                <button class="sketch-btn ghost-btn" type="button" data-stuck-choice="friend">
+                    <strong>Talk to yourself like a friend</strong>
+                    <span>When you know you’re avoiding the task but can’t see why.</span>
+                </button>
+                <button class="sketch-btn ghost-btn" type="button" data-stuck-choice="quiet">
+                    <strong>Take ten quiet minutes</strong>
+                    <span>When you want a break from screens. Starts a 10-minute timer.</span>
+                </button>
+                <button class="sketch-btn ghost-btn" type="button" data-stuck-choice="five">
+                    <strong>Try five minutes</strong>
+                    <span>When a full session feels like too much.</span>
+                </button>
+                <button class="sketch-btn ghost-btn" type="button" data-stuck-choice="plan">
+                    <strong>Make an if–then plan</strong>
+                    <span>When the same distraction keeps coming up.</span>
+                </button>
+                <button class="sketch-btn ghost-btn" type="button" data-stuck-choice="distraction">
+                    <strong>Clear one distraction</strong>
+                    <span>When one thing nearby keeps pulling you away.</span>
+                </button>
+            </div>
+        </div>
+        <div class="stuck-step" data-stuck-step="messy" hidden>
+            <blockquote>“I would rather do it horrible everyday than perfectly never”</blockquote>
+            <p>Pick one small thing you can do imperfectly right now. If you’re writing an essay, try one rough opening sentence.</p>
+        </div>
+        <div class="stuck-step" data-stuck-step="friend" hidden>
+            <p>Imagine watching a friend in your situation.</p>
+            <ol>
+                <li>What are they doing right now?</li>
+                <li>What might be making the task hard to start?</li>
+                <li>What small next step would you suggest to them?</li>
+            </ol>
+            <p>Try taking that step yourself.</p>
+            <div class="stuck-field">
+                <label for="stuckFriendNote"><strong>Your notes <span>(optional)</span></strong></label>
+                <span id="stuckFriendPaper">Write here or use a piece of paper.</span>
+            </div>
+            <textarea id="stuckFriendNote" class="sketch-input" rows="4" maxlength="4000" aria-describedby="stuckFriendPaper stuckFriendStatus"></textarea>
+            <div class="stuck-note-footer">
+                <p id="stuckFriendStatus" role="status">Your latest note is saved in this browser.</p>
+                <button class="sketch-btn ghost-btn" id="stuckClearNote" type="button" disabled>Clear note</button>
+            </div>
+        </div>
+        <div class="stuck-step" data-stuck-step="quiet" hidden>
+            <p class="stuck-clock" data-stuck-clock role="timer" aria-label="Time left on the quiet timer">10:00</p>
+            <div>
+                <p data-stuck-timer-hint>Put the screen down and look at a wall or sit quietly. When you come back, see how it feels to try one small step.</p>
+                <p id="stuckQuietStatus" data-stuck-timer-status role="status"></p>
+            </div>
+        </div>
+        <div class="stuck-step" data-stuck-step="five" hidden>
+            <div class="stuck-step" id="stuckFiveSetup">
+                <p>Pick one task you’ve been putting off. Work on it for five minutes, then decide if you want to keep going.</p>
+                <button class="sketch-btn primary-btn" id="stuckStartFive" type="button">Start five minutes</button>
+            </div>
+            <div class="stuck-step" id="stuckFiveCountdown" hidden>
+                <p class="stuck-clock" data-stuck-clock role="timer" aria-label="Time left on the work timer">5:00</p>
+                <div>
+                    <p data-stuck-timer-hint>Work on the task you picked. It’s okay to switch tabs to do it.</p>
+                    <p data-stuck-timer-status role="status"></p>
+                </div>
+            </div>
+        </div>
+        <form class="stuck-step" data-stuck-step="plan" id="stuckIfThen" hidden>
+            <label class="stuck-field">
+                <strong>If…</strong>
+                <input class="sketch-input" name="cue" placeholder="I’m reaching for my phone" maxlength="160" pattern=".*\S.*" required>
+            </label>
+            <label class="stuck-field">
+                <strong>Then I’ll…</strong>
+                <input class="sketch-input" name="response" placeholder="write one line first" maxlength="160" pattern=".*\S.*" required>
+            </label>
+            <button class="sketch-btn primary-btn" type="submit">Make my plan</button>
+            <p class="stuck-plan-result" id="stuckPlanResult" role="status"></p>
+        </form>
+        <form class="stuck-step" data-stuck-step="distraction" id="stuckDistraction" hidden>
+            <fieldset class="stuck-step">
+                <legend>Pick one change and do it now.</legend>
+                <label><input type="radio" name="distraction" value="phone" required> Put my phone out of reach</label>
+                <label><input type="radio" name="distraction" value="tabs"> Close unrelated tabs</label>
+                <label><input type="radio" name="distraction" value="notifications"> Silence unnecessary notifications</label>
+                <label><input type="radio" name="distraction" value="other"> Move another distraction out of my way</label>
+            </fieldset>
+            <button class="sketch-btn primary-btn" type="submit">Done, back to Focus</button>
+        </form>
+        <div class="stuck-step" data-stuck-step="suggest" hidden>
+            <label class="stuck-field" for="stuckObstacle">What’s getting in the way?</label>
+            <select class="sketch-input" id="stuckObstacle">
+                <option value="quiet">I’m overwhelmed or unsure</option>
+                <option value="distraction">My phone or another distraction</option>
+                <option value="plan">I keep running into the same distraction</option>
+                <option value="messy">I want to get it right before I start</option>
+                <option value="five">A full session feels like too much</option>
+                <option value="friend">I’m being hard on myself</option>
+            </select>
+            <button class="sketch-btn primary-btn" type="button" id="stuckSuggestedTool">Open Take ten quiet minutes</button>
+        </div>
+        <form class="stuck-step" data-stuck-step="advice" id="stuckPinForm" hidden>
+            <label class="stuck-field" for="stuckPinText">One line to keep beside the Focus timer</label>
+            <input class="sketch-input" id="stuckPinText" maxlength="240" pattern=".*\S.*" required>
+            <button class="sketch-btn primary-btn" type="submit">Pin beside the timer</button>
+        </form>
+        <div class="stuck-actions">
+            <button class="sketch-btn ghost-btn" id="stuckUseTool" type="button" hidden>Use this for my next session</button>
+            <button class="sketch-btn ghost-btn" id="stuckPinAdvice" type="button" hidden>Pin a line in Focus</button>
+            <button class="sketch-btn ghost-btn" id="stuckBackBtn" type="button" hidden>All tools</button>
+            <form method="dialog">
+                <button class="sketch-btn secondary-btn" id="stuckExitBtn" type="submit" value="focus">Back to Focus</button>
+            </form>
+        </div>
+    </dialog>
+
+    <dialog class="stuck-dialog wobble-lg" id="focusFollowupDialog" aria-labelledby="focusFollowupTitle">
+        <h2 id="focusFollowupTitle">After Focus</h2>
+        <form id="focusBookmarkForm" class="stuck-step">
+            <label for="focusBookmarkText">Where will you pick up next time?</label>
+            <input id="focusBookmarkText" class="sketch-input" maxlength="240" placeholder="Read the second paragraph on page 42">
+            <button type="submit" class="sketch-btn primary-btn">Save restart bookmark</button>
+            <p id="focusBookmarkFeedback" role="status"></p>
+        </form>
+        <section id="focusThoughtReview">
+            <h3>Thoughts from this session</h3>
+            <ul id="focusThoughtReviewList" class="review-thoughts"></ul>
+            <p id="focusThoughtFeedback" role="status"></p>
+        </section>
+        <form method="dialog" class="stuck-actions"><button class="sketch-btn secondary-btn">Done</button></form>
+    </dialog>
+
+    <dialog class="stuck-dialog wobble-lg" id="togetherDialog" aria-labelledby="togetherTitle">
+        <h2 id="togetherTitle">Work alongside a friend</h2>
+        <form id="togetherForm" class="stuck-step">
+            <label class="stuck-field">Start time on this device <input type="datetime-local" class="sketch-input" id="togetherStart" required></label>
+            <label class="stuck-field">Minutes <input type="number" class="sketch-input" id="togetherMinutes" min="5" max="50" value="25" required></label>
+            <label class="stuck-field">Task label to share (optional) <input class="sketch-input" id="togetherTask" maxlength="120"></label>
+            <button class="sketch-btn primary-btn" type="submit">Make shared start link</button>
+        </form>
+        <section id="togetherInvite" class="stuck-step" hidden>
+            <label class="stuck-field">Share this link <input class="sketch-input" id="togetherLink" readonly></label>
+            <button class="sketch-btn ghost-btn" id="copyTogether" type="button">Copy link</button>
+            <a id="openTogetherInvite" class="sketch-btn primary-btn">Open this countdown</a>
+        </section>
+        <section id="togetherCountdown" class="stuck-step" hidden>
+            <p id="togetherDetails"></p>
+            <p class="stuck-clock" id="togetherClock" role="timer" aria-label="Shared start countdown"></p>
+            <p id="togetherStatus" role="status"></p>
+            <button class="sketch-btn primary-btn" type="button" id="joinTogether" hidden>Start my session</button>
+            <div id="togetherControls" class="stuck-step" hidden>
+                <p id="togetherPersonal"></p>
+                <div class="controls-grid">
+                    <button class="sketch-btn success-btn" type="button" id="togetherComplete">Completed</button>
+                    <button class="sketch-btn warning-btn" type="button" id="togetherDistracted">Distracted</button>
+                    <button class="sketch-btn secondary-btn" type="button" id="togetherBreak">Break</button>
+                    <button class="sketch-btn danger-btn" type="button" id="togetherFail">Failed</button>
+                </div>
+            </div>
+        </section>
+        <p id="togetherFeedback" role="status"></p>
+        <form method="dialog" class="stuck-actions"><button class="sketch-btn secondary-btn">Close</button></form>
+    </dialog>
+
+    <dialog class="stuck-dialog wobble-lg" id="restoreDialog" aria-labelledby="restoreTitle">
+        <h2 id="restoreTitle">Replace and restore?</h2>
+        <p id="restoreSummary"></p>
+        <p>This replaces this browser’s Friction data. You can download the current data first.</p>
+        <p id="restoreFeedback" role="status"></p>
+        <button type="button" class="sketch-btn ghost-btn" id="exportBeforeRestore">Download current data</button>
+        <div class="stuck-actions">
+            <form method="dialog"><button class="sketch-btn ghost-btn">Cancel</button></form>
+            <button type="button" class="sketch-btn danger-btn" id="restoreFriction">Replace and restore</button>
+        </div>
+    </dialog>
 
     <dialog class="reset-data-dialog wobble-lg" id="resetWeekDialog" aria-labelledby="resetWeekTitle">
         <form class="reset-data-form" id="resetWeekForm">
@@ -717,7 +976,12 @@
                     <h2 id="resetDataTitle">Delete all local Friction data?</h2>
                 </div>
             </div>
-            <p>This permanently deletes your sessions, settings, pet progress, saved links, parked thoughts, and System Builder data from this browser. It cannot be undone.</p>
+            <p>This permanently deletes your sessions, settings, pet progress, saved links, parked thoughts, your friend note, and System Builder data from this browser. It cannot be undone.</p>
+            <div class="focus-reminder">
+                <p><strong>Download a backup before you reset.</strong> To get your progress back, go to <strong>Settings → Backup and restore → Choose backup file</strong>, select the file, and confirm <strong>Replace and restore</strong>.</p>
+                <button class="sketch-btn secondary-btn" id="exportBeforeReset" type="button">Download backup first</button>
+                <p id="resetBackupFeedback" role="status"></p>
+            </div>
             <label class="reset-confirm-field">
                 <span>Type <strong>CLEAR</strong> to continue</span>
                 <input id="resetDataInput" class="sketch-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -729,6 +993,6 @@
         </form>
     </dialog>
 
-    <script type="module" src="system-builder.js?v=studio1"></script>
+    <script type="module" src="system-builder.js?v=shared-session"></script>
 </body>
 </html>

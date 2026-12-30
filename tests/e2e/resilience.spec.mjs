@@ -58,6 +58,13 @@ test("reset dialog is keyboard reachable, named, focused, and cancelable", async
     await expect(page.locator("#resetDataDialog")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Delete all local Friction data?" })).toBeVisible();
     await expect(page.locator("#resetDataInput")).toBeFocused();
+    const reset = page.locator("#resetDataDialog");
+    await expect(reset).toContainText("Choose backup file");
+    const download = page.waitForEvent("download");
+    await reset.getByRole("button", { name: "Download backup first" }).click();
+    expect((await download).suggestedFilename()).toMatch(/^friction-backup-.*\.json$/);
+    await expect(reset).toBeVisible();
+    await expect(reset.getByRole("button", { name: "Delete Local Data" })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(page.locator("#resetDataDialog")).toBeHidden();
 });

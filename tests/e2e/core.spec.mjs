@@ -389,7 +389,7 @@ test.describe("Friction core focus workflow", () => {
         const { page } = appPage;
         await openFresh(page, { petLevel: 1, petStressed: true });
         await page.getByRole("button", { name: "Settings", exact: true }).click();
-        const pets = ["dragon", "dog", "cat", "chicken", "phoenix", "owl", "fox", "wolf", "bunny", "turtle"];
+        const pets = await page.locator("#petAppearanceSelect option").evaluateAll(options => options.map(option => option.value));
 
         for (const pet of pets) {
             await page.locator("#petAppearanceSelect").selectOption(pet);
@@ -401,12 +401,12 @@ test.describe("Friction core focus workflow", () => {
         }
     });
 
-    test("all 80 pet illustrations decode", async ({ appPage: { page } }) => {
+    test("all 120 pet illustrations decode", async ({ appPage: { page } }) => {
         await openFresh(page);
         const definitions = await page.evaluate(async () => {
             const { petArtwork } = await import("/pet-art.js");
             const urls = [];
-            for (const pet of ["dragon", "dog", "cat", "chicken", "phoenix", "owl", "fox", "wolf", "bunny", "turtle"]) {
+            for (const { value: pet } of document.querySelectorAll("#petAppearanceSelect option")) {
                 for (const stage of ["baby", "teen", "adult", "evolved", "full"]) {
                     const moods = ["evolved", "full"].includes(stage) ? ["steady"] : ["steady", "sad"];
                     for (const mood of moods) {
@@ -423,8 +423,8 @@ test.describe("Friction core focus workflow", () => {
                 return { url, width: image.naturalWidth, height: image.naturalHeight };
             }));
         });
-        expect(definitions).toHaveLength(80);
-        expect(new Set(definitions.map(image => image.url)).size).toBe(80);
+        expect(definitions).toHaveLength(120);
+        expect(new Set(definitions.map(image => image.url)).size).toBe(definitions.length);
         expect(definitions.every(({ width, height }) => width === 320 && height === 320)).toBe(true);
     });
 
@@ -450,8 +450,12 @@ test.describe("Friction core focus workflow", () => {
         expect(state.parkingLot).toEqual(["four", "six", "five", "three", "two"]);
 
         await page.reload();
-        await page.locator("button[data-parking-index='0']").click();
+        await page.locator("#parkingLotList li").first().getByRole("button", { name: "Dismiss" }).click();
         expect((await getState(page)).parkingLot).toEqual(["six", "five", "three", "two"]);
+        page.once("dialog", dialog => dialog.dismiss());
+        await page.locator("#clearParkingLotBtn").click();
+        expect((await getState(page)).parkingLot).toEqual(["six", "five", "three", "two"]);
+        page.once("dialog", dialog => dialog.accept());
         await page.locator("#clearParkingLotBtn").click();
         expect((await getState(page)).parkingLot).toEqual([]);
     });

@@ -1,3 +1,16 @@
+.startup-notice {
+    position: relative;
+    width: min(28rem, calc(100% - 2rem));
+    margin: 2rem auto;
+    padding: 1rem 1.25rem;
+    animation: startup-notice-in 0s 450ms backwards;
+}
+
+.startup-notice h1 { margin: 0; }
+.startup-notice a { color: var(--blue); }
+
+@keyframes startup-notice-in { from { visibility: hidden; } }
+
 .focus-mini {
     --mini-paper: #fffdf0;
     --mini-ink: #292929;
@@ -93,6 +106,245 @@ body.theme-black .focus-mini {
 }
 
 .focus-mini button:focus-visible { outline: 2px solid #3062a1; outline-offset: -2px; }
+
+.return-actions { display: flex; flex-wrap: wrap; gap: .65rem; align-items: start; margin-top: .35rem; }
+.return-actions button { min-height: 44px; overflow-wrap: anywhere; }
+.focus-reminder > .sketch-btn { justify-self: start; }
+#openTogetherInvite { display: grid; place-items: center; text-decoration: none; }
+#studyRecap { margin: .8rem 0 0; padding-top: .6rem; border-top: 1px dashed var(--ink); }
+
+.guide-launcher {
+    position: fixed;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    right: max(14px, env(safe-area-inset-right));
+    z-index: 32;
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+}
+.guide-button {
+    display: grid;
+    place-items: center;
+    width: 53px;
+    min-height: 53px;
+    padding: 0;
+    background: var(--yellow);
+    color: var(--ink);
+}
+.guide-hint {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    padding: .35rem .65rem;
+    cursor: pointer;
+    background: var(--paper-custom);
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    border-radius: var(--wobble-sm);
+    box-shadow: var(--shadow);
+    font: inherit;
+    text-align: start;
+}
+.guide-hint small { display: block; }
+.guide-hint [aria-hidden] { font-size: 1.5rem; }
+.guide-dialog {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    background: transparent;
+    color: var(--ink);
+}
+.guide-dialog::backdrop { background: transparent; }
+.guide-spotlight {
+    position: fixed;
+    top: var(--guide-y, 0px);
+    left: var(--guide-x, 0px);
+    width: var(--guide-w, 0px);
+    height: var(--guide-h, 0px);
+    border: 2px solid #ffdc87;
+    border-radius: 13px;
+    box-shadow: 0 0 0 200vmax rgb(23 22 28 / 75%);
+    pointer-events: none;
+}
+.guide-card {
+    position: absolute;
+    inset: auto max(14px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) auto;
+    width: min(25rem, calc(100% - 28px));
+    max-height: calc(100% - 28px);
+    overflow: auto;
+    padding: .9rem 1rem;
+    border: 3px solid var(--ink);
+    border-radius: var(--wobble-md);
+    box-shadow: var(--shadow);
+    background: var(--paper-custom);
+}
+.guide-card[data-placement="top"] { top: max(14px, env(safe-area-inset-top)); bottom: auto; }
+.guide-meta, .guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.guide-meta { justify-content: space-between; }
+.guide-actions { justify-content: flex-end; }
+.guide-card .sketch-btn { min-height: 44px; padding: .35rem .7rem; }
+.guide-card h2 { font-family: "Kalam", cursive; margin: .65rem 0 .25rem; line-height: 1.15; }
+.guide-card p { margin: 0 0 .8rem; }
+#guideRules { display: inline-grid; place-items: center; text-decoration: none; }
+
+.daily-streak {
+    position: absolute;
+    inset: 1rem 1rem auto auto;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.65rem;
+    border: 2px solid var(--ink);
+    border-radius: var(--wobble-sm);
+    background: var(--paper-custom);
+    color: var(--ink);
+    line-height: 1.1;
+}
+
+.daily-streak div { display: grid; gap: 0.15rem; }
+.daily-streak span { font-size: 0.88rem; }
+.daily-streak svg { fill: #df5728; stroke: #70351f; stroke-width: 1; flex: none; }
+.daily-streak [data-ice] { display: none; }
+.daily-streak[data-flame="frozen"] svg { fill: #b6e2f8; stroke: #295e80; }
+.daily-streak[data-flame="frozen"] [data-ice] { display: initial; }
+.daily-streak[data-flame="out"] svg { fill: none; stroke: var(--subtle-text); }
+
+@media (max-width: 760px) {
+    .hero-board:has(.daily-streak) { padding-top: 4.6rem; }
+}
+
+@media (min-width: 761px) {
+    .hero-board:has(.daily-streak) .hero-note { margin-top: 3rem; }
+}
+
+.focus-reminder {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0.7rem 0;
+    padding: 0.55rem 0.75rem;
+    border-inline-start: 3px solid var(--blue);
+    background: var(--paper-custom);
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+
+.study-recap { margin-bottom: 1rem; }
+.study-recap summary { font-size: 1.25rem; font-weight: bold; cursor: pointer; }
+.study-recap ul { margin: 0.4rem 0; padding-inline-start: 1.25rem; }
+.study-recap h3 { margin: 0.85rem 0 0; }
+.review-thoughts { list-style: none; display: grid; gap: 0.6rem; padding: 0; }
+.review-thoughts li { border-top: 1px dashed var(--ink); padding: 0.5rem 0; overflow-wrap: anywhere; }
+.review-thoughts .parking-lot-item-actions { margin-top: 0.35rem; }
+#togetherInvite, #togetherCountdown, #focusThoughtReview { margin-top: 1rem; }
+#importFriction { max-width: 100%; }
+
+.stuck-dialog {
+    width: min(29rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: clamp(1rem, 4vw, 1.5rem);
+    overflow: auto;
+    font: 1.12rem/1.35 "Patrick Hand", cursive;
+}
+
+.stuck-dialog h2 {
+    margin: 0 0 0.8rem;
+    font: 700 clamp(1.35rem, 5vw, 1.7rem)/1.2 "Kalam", cursive;
+}
+
+.stuck-choices,
+.stuck-step {
+    display: grid;
+    gap: 0.75rem;
+}
+
+@media (min-width: 560px) {
+    .stuck-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.stuck-choices button {
+    display: grid;
+    gap: 0.15rem;
+    padding: 0.65rem 0.85rem;
+    text-align: left;
+}
+
+.stuck-choices button span {
+    font-size: 1rem;
+    font-weight: 400;
+}
+
+.stuck-step :is(p, ol, blockquote) { margin: 0; }
+.stuck-step ol { padding-inline-start: 1.4rem; }
+.stuck-field {
+    display: grid;
+    gap: 0.25rem;
+}
+
+.stuck-field span,
+.stuck-note-footer p {
+    font-size: 1rem;
+    font-weight: 400;
+}
+
+.stuck-dialog textarea {
+    width: 100%;
+    min-height: 5.5rem;
+    resize: vertical;
+}
+
+.stuck-note-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+}
+
+.stuck-note-footer .sketch-btn { min-height: 44px; }
+.stuck-plan-result { overflow-wrap: anywhere; }
+.stuck-plan-result:not(:empty) {
+    padding: 0.55rem 0.75rem;
+    border-inline-start: 3px solid var(--blue);
+}
+
+.stuck-dialog fieldset {
+    min-inline-size: 0;
+    padding: 0.25rem 0 0;
+    margin: 0;
+    border: 0;
+}
+
+.stuck-dialog legend { padding: 0; }
+.stuck-dialog fieldset label { display: flex; align-items: center; gap: 0.5rem; min-height: 33px; }
+.stuck-dialog fieldset input { accent-color: var(--blue); }
+
+.stuck-step blockquote {
+    padding: 0.55rem 0.75rem;
+    border-inline-start: 3px solid var(--blue);
+    font: 700 1.15rem/1.4 "Kalam", cursive;
+}
+
+.stuck-clock {
+    text-align: center;
+    font: 700 clamp(2.5rem, 13vw, 4rem)/1.2 "Kalam", cursive;
+    font-variant-numeric: tabular-nums;
+}
+
+.stuck-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    margin-top: 1rem;
+}
 
 .session-review {
     box-sizing: border-box;
@@ -190,6 +442,8 @@ body.theme-black .session-review-actions [value="cancel"] { background: #232127;
 .session-history-list [data-disposition="deleted"] { opacity: .8; }
 .parking-section-controls { justify-content: flex-start; margin: 0 0 .6rem; }
 .parking-section-controls select { width: auto; max-width: 100%; min-width: 0; }
+.parking-lot-board > div, .parking-lot-head { min-width: 0; }
+#parkingSectionTitle { min-width: 0; overflow-wrap: anywhere; }
 #parkingSectionForm { margin-block-end: .6rem; }
 .parking-add-section {
     min-width: 44px;

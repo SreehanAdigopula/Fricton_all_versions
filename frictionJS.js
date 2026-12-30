@@ -1,11 +1,15 @@
-import { petArtwork, petStage, PET_EVOLUTION_GOALS, PET_STRESS_DISTRACTIONS, PET_STRESS_FAILURES } from "./pet-art.js";
+import { petArtwork, petStage, PET_EVOLUTION_GOALS, PET_STRESS_DISTRACTIONS, PET_STRESS_FAILURES } from "./pet-art.js?v=growth-shapes";
 import { curatedYouTubePlayback, parseStudyLink } from "./study-media.js";
 import { createFocusMini } from "./focus-mini.js";
+import { TOOL_LABELS, localDay, validDay, readDailyStreak, streakForToday, completeStreakDay, studyRecap, readSharedStart, replaceBackupRecords } from "./focus-progress.js";
 import {
     APP_KEY as STORAGE_KEY, SYSTEM_KEY as SYSTEM_BUILDER_STORAGE_KEY, applyFinishedTodoSystems,
     finishSystemIfReady, getSystemChecklist, getSystemStatus, isCreditId, isTodoId, readCreditReceipts,
-    readSystemStatusHistory, readTodoTasks
+    readSystemStatusHistory, readTodoTasks, sanitizeSystemStore
 } from "./system-progress.js";
+
+const FRIEND_NOTE_KEY = "friction-friend-note";
+const GUIDE_KEY = "friction-guide-seen";
 
 const CONFIG = {
     defaultSessionMinutes: 30,
@@ -54,7 +58,12 @@ const CONFIG = {
         fox: { emoji: "Fox", summary: "Quick, clever, and hard to distract for long." },
         wolf: { emoji: "Wolf", summary: "Disciplined, alert, and great at streaks." },
         bunny: { emoji: "Bunny", summary: "Soft energy with surprisingly strong consistency." },
-        turtle: { emoji: "Turtle", summary: "Slow, steady, and made for deep work." }
+        turtle: { emoji: "Turtle", summary: "Slow, steady, and made for deep work." },
+        unicorn: { emoji: "Unicorn", summary: "Finds a little magic in ordinary practice." },
+        griffin: { emoji: "Griffin", summary: "Keeps watch while you work through a challenge." },
+        panda: { emoji: "Panda", summary: "Takes work one bite at a time." },
+        capybara: { emoji: "Capybara", summary: "A calm companion for a busy day." },
+        axolotl: { emoji: "Axolotl", summary: "A curious study buddy with feathery gills." }
     }
 };
 
@@ -80,10 +89,20 @@ const defaultState = {
     },
     parkingLot: [],
     parkingSections: [],
+    parkingRefs: [],
     todoTasks: [],
     sessionHistory: [],
     sessionBaseline: null,
     sessionOpenedAt: null,
+    sessionShared: null,
+    startTool: null,
+    startHour: null,
+    focusAdvice: "",
+    restartBookmarks: [],
+    dailyStreak: null,
+    lastFocusAt: null,
+    dismissedReturnAt: null,
+    restoredAt: null,
     cleanSessionCount: 0,
     cleanSessionDays: [],
     systemTask: "",
@@ -137,6 +156,8 @@ const elements = {
     homeFocusBtn: document.getElementById("homeFocusBtn"),
     focusHomeBtn: document.getElementById("focusHomeBtn"),
     startBtn: document.getElementById("startBtn"),
+    stuckBtn: document.getElementById("stuckBtn"),
+    stuckDialog: document.getElementById("stuckDialog"),
     clearSystemTaskBtn: document.getElementById("clearSystemTaskBtn"),
     focusSystemAction: document.getElementById("focusSystemAction"),
     focusSessionType: document.getElementById("focusSessionType"),
@@ -264,6 +285,9 @@ let serverTimeOffsetMs = 0;
 let clockTimer = null;
 
 const isFocusPage = Boolean(elements.appShell);
+let quietBreakActive = false;
+let focusFollowup;
+let renderedFocusDay;
 const review = document.createElement("dialog");
 review.className = "session-review";
 review.setAttribute("aria-labelledby", "sessionReviewTitle");
@@ -308,6 +332,7 @@ completionPopup.innerHTML = `
     <p data-success-detail></p>
     <div class="session-success-actions">
         <a data-success-review hidden>Review System</a>
+        <button type="button" data-success-followup hidden>After Focus</button>
         <button type="button" data-success-dismiss>Dismiss</button>
     </div>`;
 const completionAnnouncement = document.createElement("div");
@@ -316,6 +341,7 @@ completionAnnouncement.setAttribute("aria-live", "polite");
 completionAnnouncement.setAttribute("aria-atomic", "true");
 document.body.append(completionPopup, completionAnnouncement);
 completionPopup.querySelector("[data-success-dismiss]").addEventListener("click", dismissCompletion);
+completionPopup.querySelector("[data-success-followup]").addEventListener("click", openFocusFollowup);
 window.addEventListener("pagehide", dismissCompletion);
 window.addEventListener("hashchange", dismissCompletion);
 let reviewSession;
@@ -337,7 +363,15 @@ const miniFocus = createFocusMini({
 
 window.addEventListener("storage", event => {
     if (event.storageArea === window.localStorage && (event.key === STORAGE_KEY || event.key === null)) {
+        if (event.newValue) {
+            const { restoredAt } = loadState();
+            if (restoredAt && restoredAt !== state.restoredAt) {
+                location.reload();
+                return;
+            }
+        }
         if (event.newValue === null) {
+            focusFollowup = null;
             dismissCompletion();
             if (reviewSession?.endedEarlyAt) review.close("cancel");
         }
@@ -353,13 +387,17 @@ window.addEventListener("pageshow", event => {
 });
 
 if (isFocusPage) {
-    if (location.hash === "#focus-session") state.activeTab = "focus";
+    if (location.hash === "#focus-session" || location.hash.startsWith("#together?")) state.activeTab = "focus";
     else if (isSystemsHash(location.hash)) state.activeTab = "systems";
     initializeApp();
     if (location.hash === "#focus-session") elements.timerDisplay.scrollIntoView({ block: "center" });
     window.addEventListener("hashchange", () => {
         if (isSystemsHash(location.hash)) setActiveTab("systems");
         else if (location.hash === "#focus-session") openFocusSession();
+        else if (location.hash.startsWith("#together?")) {
+            setActiveTab("focus");
+            openSharedStart();
+        }
     });
 } else {
     resumeRunningSessionIfNeeded();
@@ -413,6 +451,12 @@ function refreshSharedSession({ cleared = false } = {}) {
 async function initializeApp() {
     initializeSketchBackground();
     bindEvents();
+    bindFocusFollowup();
+    bindTogether();
+    bindBackup();
+    document.getElementById("studyRecap").addEventListener("toggle", event => {
+        if (event.target.open) renderStudyRecap();
+    });
     elements.petSketch.className = "pet-sketch";
     elements.petPortrait.prepend(elements.petSketch);
     if (!canUseStorage) {
@@ -426,6 +470,110 @@ async function initializeApp() {
     syncFocusEnvironment();
     initializeClock();
     initializeLocalStorageMode();
+    reconcileDailyStreak(localDay());
+    if (location.hash.startsWith("#together?")) openSharedStart();
+    bindGuide();
+}
+
+function bindGuide() {
+    const get = id => document.getElementById(id);
+    const dialog = get("guideDialog");
+    const title = get("guideTitle");
+    const spotlight = get("guideSpotlight");
+    const next = get("guideNext");
+    const back = get("guideBack");
+    const hint = get("guideHint");
+    const launcher = get("guideLauncher");
+    const button = get("guideButton");
+    if (!dialog?.showModal) return;
+    const steps = [
+        ["home", "dailyStreak", "Welcome to Friction", "Home shows your week and your daily streak. Keep a completed session to light the flame."],
+        ["focus", "timerDisplay", "Start a focus session", "Settle into a task, then use Start Session. Log distractions or pause for a break in Session Controls."],
+        ["focus", "stuckBtn", "Get unstuck", "Open I’m stuck for six ways to get started. The picker can suggest a tool, and you can pin one line of advice beside the timer."],
+        ["focus", "parkingSection", "Park thoughts or make a to-do", "Save a thought for later so you can get back to work. Switch to To-Do Tasks to start a session tied to a task."],
+        ["systems", "tabSystemBuilder", "Build a repeatable routine", "System Builder turns a goal into Full, Reduced, and Survival actions. Choose what fits your energy today."],
+        ["sessions", "tabSessions", "Review your work", "Previous Sessions shows your saved outcomes. After Focus you can review parked thoughts and leave a restart bookmark for a linked task."],
+        ["settings", "exportFriction", "Make Friction yours", "Change your theme, sounds, and buddy in Settings, or download a backup. App Rules covers study media, shared timers, streak freezes, and the rest."]
+    ];
+    let index = 0;
+    let originalTab;
+    let originalScroll;
+    let target;
+
+    function hideHint() {
+        hint.hidden = true;
+        try { localStorage.setItem(GUIDE_KEY, "seen"); } catch { /* Available for this page. */ }
+    }
+
+    function positionSpotlight() {
+        if (!dialog.open || !target) return;
+        const rect = target.getBoundingClientRect();
+        const left = Math.max(2, rect.left - 7);
+        const top = Math.max(2, rect.top - 7);
+        const width = Math.max(0, Math.min(innerWidth - 2, rect.right + 7) - left);
+        const height = Math.max(0, Math.min(innerHeight - 2, rect.bottom + 7) - top);
+        for (const [key, value] of Object.entries({ x: left, y: top, w: width, h: height })) {
+            spotlight.style.setProperty(`--guide-${key}`, `${value}px`);
+        }
+        get("guideCard").dataset.placement = rect.top + rect.height / 2 > innerHeight * 0.46 ? "top" : "bottom";
+    }
+
+    function showStep() {
+        const [tab, id, heading, copy] = steps[index];
+        state.activeTab = tab;
+        render();
+        target = get(id);
+        if (!target?.getClientRects().length) target = elements.timerDisplay;
+        title.textContent = heading;
+        get("guideCopy").textContent = copy;
+        get("guideStep").textContent = `${index + 1} of ${steps.length}`;
+        back.disabled = index === 0;
+        const last = index === steps.length - 1;
+        next.textContent = last ? "Finish tour" : "Next";
+        get("guideRules").hidden = !last;
+        target.scrollIntoView({ block: "center", behavior: "instant" });
+        positionSpotlight();
+        title.focus({ preventScroll: true });
+    }
+
+    function start() {
+        if (document.querySelector("dialog[open]")) return;
+        originalTab = state.activeTab;
+        originalScroll = window.scrollY;
+        index = 0;
+        hideHint();
+        dialog.showModal();
+        showStep();
+    }
+
+    launcher.hidden = false;
+    button.addEventListener("click", start);
+    hint.addEventListener("click", () => {
+        hideHint();
+        button.focus({ preventScroll: true });
+    });
+    get("guideSkip").addEventListener("click", () => dialog.close());
+    get("guideRules").addEventListener("click", () => dialog.close());
+    back.addEventListener("click", () => { index -= 1; showStep(); });
+    next.addEventListener("click", () => {
+        if (index === steps.length - 1) dialog.close();
+        else { index += 1; showStep(); }
+    });
+    dialog.addEventListener("close", () => {
+        state.activeTab = originalTab;
+        render();
+        window.scrollTo({ top: originalScroll, behavior: "instant" });
+        button.focus({ preventScroll: true });
+    });
+    window.addEventListener("resize", positionSpotlight);
+    window.addEventListener("scroll", positionSpotlight, { passive: true });
+
+    try {
+        if (localStorage.getItem(GUIDE_KEY)) return;
+        const returning = [STORAGE_KEY, SYSTEM_BUILDER_STORAGE_KEY, FRIEND_NOTE_KEY].some(key => localStorage.getItem(key) !== null);
+        if (returning || location.hash.startsWith("#together?") || isSystemsHash(location.hash)) hint.hidden = false;
+        else requestAnimationFrame(start);
+    } catch { /* The tutorial button is still available. */ }
 }
 
 function bindEvents() {
@@ -466,12 +614,16 @@ function bindEvents() {
     elements.homeFocusBtn.addEventListener("click", () => setActiveTab("focus"));
     elements.focusHomeBtn.addEventListener("click", () => setActiveTab("home"));
     elements.startBtn.addEventListener("click", startSession);
+    bindStuckTools();
     elements.clearSystemTaskBtn.addEventListener("click", clearSystemTask);
     elements.completeBtn.addEventListener("click", () => reviewOutcome("completed"));
     elements.distractedBtn.addEventListener("click", markDistracted);
     elements.breakBtn.addEventListener("click", takeBreak);
     elements.failBtn.addEventListener("click", () => reviewOutcome("failed"));
     elements.parkThoughtBtn.addEventListener("click", parkThought);
+    elements.parkingLotInput.addEventListener("input", () => {
+        if (selectedParkingSection === null && !elements.parkingLotInput.value.trim()) renderParkingLot();
+    });
     elements.parkingLotInput.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
             event.preventDefault();
@@ -535,6 +687,234 @@ function bindEvents() {
     elements.resetDataDialog.addEventListener("close", clearResetDataConfirmation);
 }
 
+function bindStuckTools() {
+    const dialog = elements.stuckDialog;
+    const title = document.getElementById("stuckTitle");
+    const allTools = document.getElementById("stuckBackBtn");
+    const exit = document.getElementById("stuckExitBtn");
+    const steps = dialog.querySelectorAll("[data-stuck-step]");
+    const quiet = dialog.querySelector('[data-stuck-step="quiet"]');
+    const fiveSetup = document.getElementById("stuckFiveSetup");
+    const fiveCountdown = document.getElementById("stuckFiveCountdown");
+    const plan = document.getElementById("stuckIfThen");
+    const planResult = document.getElementById("stuckPlanResult");
+    const distraction = document.getElementById("stuckDistraction");
+    const obstacle = document.getElementById("stuckObstacle");
+    const suggestion = document.getElementById("stuckSuggestedTool");
+    const pinAdvice = document.getElementById("stuckPinAdvice");
+    const useTool = document.getElementById("stuckUseTool");
+    const pinText = document.getElementById("stuckPinText");
+    let currentStep;
+    let usedTool;
+    let pinSource;
+    let exerciseTimer = null;
+
+    bindFriendNote();
+
+    function showStep(step, label) {
+        currentStep = step;
+        steps.forEach((panel) => { panel.hidden = panel.dataset.stuckStep !== step; });
+        title.textContent = label;
+        useTool.hidden = step !== "messy" && step !== "friend";
+        pinAdvice.hidden = step !== "friend" && (step !== "plan" || !planResult.textContent);
+        allTools.hidden = step === "choices";
+        exit.textContent = "Back to Focus";
+        if (!dialog.open) {
+            dialog.returnValue = "";
+            dialog.showModal();
+        }
+        dialog.scrollTop = 0;
+        title.focus({ preventScroll: true });
+    }
+
+    function updateExerciseClock() {
+        if (!exerciseTimer) return;
+        const { endsAt, clock, hint, status, finishMessage, interval } = exerciseTimer;
+        const secondsLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+        const minutes = Math.floor(secondsLeft / 60);
+        clock.textContent = `${minutes}:${String(secondsLeft % 60).padStart(2, "0")}`;
+        if (secondsLeft === 0) {
+            window.clearInterval(interval);
+            exerciseTimer = null;
+            hint.hidden = true;
+            status.textContent = finishMessage;
+            exit.textContent = "Back to Focus";
+            usedTool = currentStep;
+        }
+    }
+
+    function startExerciseTimer(panel, minutes, finishMessage) {
+        const hint = panel.querySelector("[data-stuck-timer-hint]");
+        const status = panel.querySelector("[data-stuck-timer-status]");
+        hint.hidden = false;
+        status.textContent = "";
+        allTools.hidden = true;
+        exit.textContent = "End early";
+        exerciseTimer = {
+            endsAt: Date.now() + minutes * 60_000,
+            clock: panel.querySelector("[data-stuck-clock]"),
+            hint,
+            status,
+            finishMessage,
+            interval: window.setInterval(updateExerciseClock, 250)
+        };
+        updateExerciseClock();
+    }
+
+    elements.stuckBtn.addEventListener("click", () => showStep("choices", "I’m stuck"));
+    allTools.addEventListener("click", () => showStep("choices", "I’m stuck"));
+    document.getElementById("stuckSuggest").addEventListener("click", () => showStep("suggest", "Help me pick a tool"));
+    const updateSuggestion = () => { suggestion.textContent = `Open ${TOOL_LABELS[obstacle.value]}`; };
+    obstacle.addEventListener("change", updateSuggestion);
+    updateSuggestion();
+    suggestion.addEventListener("click", () => dialog.querySelector(`[data-stuck-choice="${obstacle.value}"]`)?.click());
+    const returnForFive = () => {
+        if (state.activeTab !== "focus") setActiveTab("focus");
+        showStep("five", TOOL_LABELS.five);
+    };
+    const dismissReturn = () => updateFocusDraft(() => { state.dismissedReturnAt = lastFocusActivity(); });
+    for (const id of ["returnFive", "homeReturnFive"]) document.getElementById(id).addEventListener("click", returnForFive);
+    for (const id of ["dismissReturn", "dismissHomeReturn"]) document.getElementById(id).addEventListener("click", dismissReturn);
+    for (const id of ["returnTask", "homeReturnTask"]) {
+        document.getElementById(id).addEventListener("click", event => startTodoFocus(event.currentTarget.dataset.taskId));
+    }
+    document.getElementById("clearFocusAdvice").addEventListener("click", () => updateFocusDraft(() => { state.focusAdvice = ""; }));
+    useTool.addEventListener("click", () => {
+        usedTool = currentStep;
+        dialog.close("use");
+    });
+    pinAdvice.addEventListener("click", () => {
+        pinSource = currentStep;
+        const note = document.getElementById("stuckFriendNote");
+        const selection = note.value.slice(note.selectionStart, note.selectionEnd);
+        const text = pinSource === "friend" ? selection || note.value.trim().split(/\r?\n/, 1)[0] : planResult.textContent;
+        pinText.value = text.replace(/\s+/g, " ").trim().slice(0, 240);
+        showStep("advice", "Pin a line in Focus");
+    });
+    document.getElementById("stuckPinForm").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const advice = pinText.value.trim();
+        const tool = pinSource;
+        dialog.close("pin");
+        updateFocusDraft(() => {
+            if (state.sessionState !== "idle") return false;
+            state.focusAdvice = advice;
+            state.startTool = tool;
+        });
+    });
+    dialog.querySelectorAll("[data-stuck-choice]").forEach((choice) => {
+        choice.addEventListener("click", () => {
+            const step = choice.dataset.stuckChoice;
+            showStep(step, choice.querySelector("strong").textContent);
+            if (step === "quiet") {
+                quietBreakActive = true;
+                syncSoundMode();
+                syncFocusEnvironment();
+                startExerciseTimer(quiet, 10, "Ten minutes are up. When you’re ready, try one small step.");
+            }
+        });
+    });
+
+    document.getElementById("stuckStartFive").addEventListener("click", () => {
+        fiveSetup.hidden = true;
+        fiveCountdown.hidden = false;
+        startExerciseTimer(fiveCountdown, 5, "Five minutes are up. You can stop here or go back to Focus and start a session.");
+        title.focus();
+    });
+    plan.addEventListener("input", () => {
+        planResult.textContent = "";
+        pinAdvice.hidden = true;
+    });
+    plan.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const fields = new FormData(plan);
+        const cue = fields.get("cue").trim();
+        const response = fields.get("response").trim();
+        planResult.textContent = `If ${cue}, then I’ll ${response.replace(/[.!?]+$/, "")}.`;
+        usedTool = "plan";
+        pinAdvice.hidden = false;
+    });
+    distraction.addEventListener("submit", (event) => {
+        event.preventDefault();
+        usedTool = "distraction";
+        dialog.close("use");
+    });
+    dialog.addEventListener("close", () => {
+        const tool = usedTool;
+        usedTool = null;
+        if (tool && ["use", "focus"].includes(dialog.returnValue)) updateFocusDraft(() => {
+            if (state.sessionState !== "idle") return false;
+            state.startTool = tool;
+        });
+        if (exerciseTimer) window.clearInterval(exerciseTimer.interval);
+        exerciseTimer = null;
+        fiveSetup.hidden = false;
+        fiveCountdown.hidden = true;
+        plan.reset();
+        pinText.value = "";
+        planResult.textContent = "";
+        distraction.reset();
+        if (quietBreakActive) {
+            quietBreakActive = false;
+            syncSoundMode();
+            syncFocusEnvironment();
+        }
+        if (state.activeTab === "focus") {
+            (elements.stuckBtn.hidden ? elements.timerDisplay : elements.stuckBtn).focus({ preventScroll: true });
+        }
+    });
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && dialog.open) updateExerciseClock();
+    });
+}
+
+function updateFocusDraft(change) {
+    return withSessionLock(() => {
+        if (canUseStorage) refreshSharedSession();
+        if (change() !== false) saveAndRender();
+    });
+}
+
+function bindFriendNote() {
+    const note = document.getElementById("stuckFriendNote");
+    const status = document.getElementById("stuckFriendStatus");
+    const clear = document.getElementById("stuckClearNote");
+    const savedMessage = "Your latest note is saved in this browser.";
+    const temporaryMessage = "Browser saving is unavailable. Your note stays in this tab until you refresh or close it.";
+
+    function readNote() {
+        try {
+            note.value = window.localStorage.getItem(FRIEND_NOTE_KEY) ?? "";
+            status.textContent = savedMessage;
+        } catch {
+            status.textContent = temporaryMessage;
+        }
+        clear.disabled = note.value === "";
+    }
+
+    function saveNote() {
+        try {
+            if (note.value) window.localStorage.setItem(FRIEND_NOTE_KEY, note.value);
+            else window.localStorage.removeItem(FRIEND_NOTE_KEY);
+            status.textContent = note.value ? savedMessage : "Note cleared from this browser.";
+        } catch {
+            status.textContent = note.value ? temporaryMessage : "Cleared in this tab. Friction couldn’t clear a saved copy from this browser.";
+        }
+        clear.disabled = note.value === "";
+    }
+
+    readNote();
+    note.addEventListener("input", saveNote);
+    clear.addEventListener("click", () => {
+        note.value = "";
+        saveNote();
+        note.focus();
+    });
+    window.addEventListener("storage", (event) => {
+        if ((event.key === FRIEND_NOTE_KEY || event.key === null) && event.storageArea === window.localStorage) readNote();
+    });
+}
+
 function setActiveTab(tabName) {
     if (tabName !== state.activeTab) dismissCompletion();
     state.activeTab = normalizeTab(tabName);
@@ -588,14 +968,26 @@ function sanitizeState(savedState) {
         ...defaultState,
         ...snapshot,
         activeTab: normalizeTab(savedState.activeTab),
-        settings: sanitizeSettings(savedState.settings),
-        focusEnvironment: sanitizeFocusEnvironment(savedState.focusEnvironment),
+        settings: sanitizeSettings(savedState.settings ?? undefined),
+        focusEnvironment: sanitizeFocusEnvironment(savedState.focusEnvironment ?? undefined),
         parkingLot: sanitizeParkingLot(savedState.parkingLot),
         todoTasks: readTodoTasks(savedState),
         parkingSections: sanitizeParkingSections(savedState.parkingSections),
         sessionHistory: sanitizeSessionHistory(savedState.sessionHistory),
         sessionBaseline: sanitizeSessionBaseline(savedState.sessionBaseline),
         sessionOpenedAt: validTimestamp(savedState.sessionOpenedAt),
+        sessionShared: validTimestamp(savedState.sessionShared?.start) && Number.isInteger(savedState.sessionShared.minutes)
+            && savedState.sessionShared.minutes >= 5 && savedState.sessionShared.minutes <= 50
+            ? { start: savedState.sessionShared.start, minutes: savedState.sessionShared.minutes } : null,
+        lastFocusAt: validTimestamp(savedState.lastFocusAt),
+        dismissedReturnAt: validTimestamp(savedState.dismissedReturnAt),
+        restoredAt: isTodoId(savedState.restoredAt) ? savedState.restoredAt : null,
+        startTool: Object.hasOwn(TOOL_LABELS, savedState.startTool) ? savedState.startTool : null,
+        startHour: Number.isInteger(savedState.startHour) && savedState.startHour >= 0 && savedState.startHour < 24 ? savedState.startHour : null,
+        focusAdvice: shortText(savedState.focusAdvice),
+        dailyStreak: readDailyStreak(savedState.dailyStreak),
+        restartBookmarks: readRestartBookmarks(savedState.restartBookmarks),
+        parkingRefs: readParkingRefs(savedState.parkingRefs),
         cleanSessionCount: toPositiveNumber(savedState.cleanSessionCount, 0),
         cleanSessionDays: sanitizeCleanDays(savedState.cleanSessionDays),
         petGrowthCredit: toPositiveNumber(savedState.petGrowthCredit, 0),
@@ -622,7 +1014,7 @@ function sanitizeState(savedState) {
         totalDistractionCount: toPositiveNumber(savedState.totalDistractionCount, savedState.weeklyDistractionTotal || 0),
         totalBreakCount: toPositiveNumber(savedState.totalBreakCount, 0),
         ...sanitizePetProgress(savedState),
-        adaptiveProfile: sanitizeAdaptiveProfile(savedState.adaptiveProfile),
+        adaptiveProfile: sanitizeAdaptiveProfile(savedState.adaptiveProfile ?? undefined),
         nextPetRewardThreshold: Math.max(CONFIG.petRewardSessionStep, toPositiveNumber(savedState.nextPetRewardThreshold, CONFIG.petRewardSessionStep)),
         cleanStreakBonusSessionsLeft: toPositiveNumber(savedState.cleanStreakBonusSessionsLeft, 0),
         cleanStreakBonusMinutes: savedState.cleanStreakBonusSessionsLeft > 0
@@ -799,6 +1191,7 @@ function persistState() {
     }
 
     try {
+        state.dailyStreak = streakForToday(state.dailyStreak, localDay());
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         return true;
     } catch (error) {
@@ -816,7 +1209,7 @@ function withSessionLock(change) {
 
 function startSession() {
     return withSessionLock(() => {
-        if (canUseStorage && loadState().sessionState !== "idle") refreshSharedSession();
+        if (canUseStorage) refreshSharedSession();
         beginSession();
     });
 }
@@ -833,27 +1226,34 @@ export function startSystemSession(getSelection) {
     });
 }
 
-function beginSession(system = null, task = null) {
+function beginSession(system = null, task = null, shared = null) {
     if (state.sessionState !== "idle") {
         updateOutput("Finish the current session before starting another.");
         render();
         return false;
     }
 
+    const started = Date.now();
+    const deadline = shared ? shared.start + shared.minutes * 60_000 : started + state.sessionDuration * 60_000;
+    if (shared && (started < shared.start || started >= deadline)) return false;
     dismissCompletion();
+    focusFollowup = null;
     state.activeTab = "focus";
     state.sessionSystem = system;
     state.sessionTodo = task;
     state.systemTask = "";
     state.currentDistractionCount = 0;
     state.currentBreakCount = 0;
-    state.timeLeft = state.sessionDuration * 60;
+    state.sessionShared = shared ? { start: shared.start, minutes: shared.minutes } : null;
+    state.timeLeft = Math.ceil((deadline - started) / 1000);
     state.sessionState = "running";
     state.resumeEnvironmentAfterBreak = false;
-    state.timerStartedAt = Date.now();
+    state.timerStartedAt = started;
     state.sessionOpenedAt = state.timerStartedAt;
+    state.startHour = new Date(state.timerStartedAt).getHours();
+    state.lastFocusAt = state.timerStartedAt;
     state.sessionBaseline = captureSessionBaseline(state);
-    state.timerEndsAt = state.timerStartedAt + (state.timeLeft * 1000);
+    state.timerEndsAt = deadline;
 
     if (!persistState() && system) {
         resetActiveSession();
@@ -955,9 +1355,12 @@ function sanitizeSessionHistory(history) {
         const row = { endedAt: entry.endedAt, result: entry.result, type: ["system", "todo"].includes(entry.type) ? entry.type : "focus" };
         if (entry.result !== "deleted") {
             // History may include sessions run before the cap dropped from 60 to 50 minutes.
-            row.minutes = Math.min(60, Math.max(CONFIG.minimumSessionMinutes, Math.round(toPositiveNumber(entry.minutes, CONFIG.defaultSessionMinutes))));
+            row.minutes = Math.min(60, Math.max(5, Math.round(toPositiveNumber(entry.minutes, CONFIG.defaultSessionMinutes))));
             row.distractions = toPositiveNumber(entry.distractions, 0);
             row.breaks = toPositiveNumber(entry.breaks, 0);
+            if (validDay(entry.endedDay)) row.endedDay = entry.endedDay;
+            if (Number.isInteger(entry.startHour) && entry.startHour >= 0 && entry.startHour < 24) row.startHour = entry.startHour;
+            if (entry.startTool === "direct" || Object.hasOwn(TOOL_LABELS, entry.startTool)) row.startTool = entry.startTool;
             const system = sanitizeSessionSystem(entry.system);
             if (row.type === "todo") {
                 const task = sanitizeSessionTodo(entry.task);
@@ -1076,7 +1479,13 @@ function commitReviewedSession(pending, decision) {
         }
         state.sessionHistory = saved.sessionHistory;
         state.todoTasks = saved.todoTasks;
+        state.parkingLot = saved.parkingLot;
+        state.parkingSections = saved.parkingSections;
+        state.parkingRefs = saved.parkingRefs;
+        state.restartBookmarks = saved.restartBookmarks;
+        state.dailyStreak = saved.dailyStreak;
     }
+    prepareFocusFollowup(pending.openedAt);
     if (decision === "end-early") {
         restoreUnkeptSessionStats();
         resetActiveSession();
@@ -1201,6 +1610,7 @@ function completeSession() {
     });
     updateOutput(`${petMessage || sessionMessage} ${adaptiveMessage}`);
     const entry = recordLocalSession(sessionSnapshot);
+    state.dailyStreak = completeStreakDay(state.dailyStreak, entry.endedDay);
     const temporary = !canUseStorage;
     const saved = persistState();
     const checklist = saved ? syncSystemSessionCredit(entry) : null;
@@ -1209,6 +1619,19 @@ function completeSession() {
 }
 
 function markDistracted() {
+    return updateRunningSession("running", recordDistraction);
+}
+
+function updateRunningSession(expectedState, change) {
+    const openedAt = state.sessionOpenedAt || state.timerStartedAt;
+    return withSessionLock(() => {
+        if (canUseStorage) refreshSharedSession();
+        if (openedAt !== (state.sessionOpenedAt || state.timerStartedAt) || state.sessionState !== expectedState) return;
+        change();
+    });
+}
+
+function recordDistraction() {
     if (state.sessionState !== "running") {
         updateOutput("Start a session first.");
         render();
@@ -1232,11 +1655,11 @@ function markDistracted() {
 }
 
 function takeBreak() {
-    if (state.sessionState === "paused") {
-        resumeSessionFromBreak();
-        return;
-    }
+    if (state.sessionState === "paused") return updateRunningSession("paused", resumeSessionFromBreak);
+    return updateRunningSession("running", pauseRunningSession);
+}
 
+function pauseRunningSession() {
     if (state.sessionState !== "running") {
         updateOutput("Start a session first.");
         render();
@@ -1362,6 +1785,10 @@ function resetActiveSession() {
     resumeLocalAudioAfterBreak = false;
     state.sessionBaseline = null;
     state.sessionOpenedAt = null;
+    state.sessionShared = null;
+    state.startTool = null;
+    state.startHour = null;
+    state.focusAdvice = "";
     state.sessionSystem = null;
     state.sessionTodo = null;
     state.sessionState = "idle";
@@ -1522,34 +1949,42 @@ function currentParkingSection() {
 
 function createParkingSection(event) {
     event.preventDefault();
+    const form = event.currentTarget;
     const input = document.getElementById("parkingSectionName");
     const name = input.value.trim();
-    const names = ["Distracting Thoughts", "To-Do Tasks", ...state.parkingSections.map(section => section.name)];
-    if (!name || names.some(existing => existing.toLowerCase() === name.toLowerCase())) {
-        input.setCustomValidity(name ? "Choose a different section name." : "Enter a section name.");
-        input.reportValidity();
-        return;
-    }
-    const section = { id: `list-${crypto.randomUUID()}`, name, items: [] };
-    state.parkingSections.push(section);
-    selectedParkingSection = section.id;
-    event.currentTarget.hidden = true;
-    input.value = "";
-    saveAndRender();
-    elements.parkingLotInput.focus();
+    return updateFocusDraft(() => {
+        const names = ["Distracting Thoughts", "To-Do Tasks", ...state.parkingSections.map(section => section.name)];
+        if (!name || names.some(existing => existing.toLowerCase() === name.toLowerCase())) {
+            input.setCustomValidity(name ? "Choose a different section name." : "Enter a section name.");
+            input.reportValidity();
+            return false;
+        }
+        const section = { id: `list-${crypto.randomUUID()}`, name, items: [] };
+        state.parkingSections.push(section);
+        selectedParkingSection = section.id;
+        form.hidden = true;
+        input.value = "";
+        elements.parkingLotInput.focus();
+    });
 }
 
 function deleteParkingSection() {
     const section = currentParkingSection();
     if (!section.id.startsWith("list-")) return;
     if (section.items.length && !window.confirm(`Delete “${section.name}” and its saved items?`)) return;
-    state.parkingSections = state.parkingSections.filter(item => item.id !== section.id);
-    selectedParkingSection = "thoughts";
-    saveAndRender();
-    document.getElementById("parkingSection").focus();
+    return updateFocusDraft(() => {
+        state.parkingSections = state.parkingSections.filter(item => item.id !== section.id);
+        state.parkingRefs = state.parkingRefs.filter(item => item.section !== section.id);
+        selectedParkingSection = elements.parkingLotInput.value.trim() ? null : "thoughts";
+        document.getElementById("parkingSection").focus();
+    });
 }
 
 function parkThought() {
+    if (selectedParkingSection === null) {
+        document.getElementById("parkingSection").focus();
+        return;
+    }
     const thought = elements.parkingLotInput.value.trim().slice(0, 160);
     if (!thought) {
         elements.parkingLotInput.focus();
@@ -1560,21 +1995,33 @@ function parkThought() {
         addTodoTask(thought);
         return;
     }
-    const existing = section.items.indexOf(thought);
-    if (existing >= 0) section.items.splice(existing, 1);
-    if (section.id !== "thoughts" && section.items.length >= 50) {
-        updateOutput("This section is full. Dismiss an item to make room.");
-        return;
-    }
-    section.items.unshift(thought);
-    if (section.id === "thoughts") section.items.splice(5);
-    elements.parkingLotInput.value = "";
-    updateOutput(`Saved in ${section.name}.`);
-    saveAndRender();
+    return updateFocusDraft(() => {
+        const target = findThoughtSection(section.id);
+        if (!target) {
+            updateOutput("That section was removed. Choose where to save your thought.");
+            return false;
+        }
+        const existing = target.items.indexOf(thought);
+        if (existing < 0 && target.id !== "thoughts" && target.items.length >= 50) {
+            updateOutput("This section is full. Dismiss an item to make room.");
+            return false;
+        }
+        if (existing >= 0) target.items.splice(existing, 1);
+        target.items.unshift(thought);
+        const ref = state.parkingRefs.find(item => item.section === target.id && item.text === thought);
+        const openedAt = state.sessionOpenedAt || state.timerStartedAt;
+        if (ref) ref.openedAt = openedAt;
+        else state.parkingRefs.unshift({ id: crypto.randomUUID(), section: target.id, text: thought, openedAt });
+        if (target.id === "thoughts") target.items.splice(5);
+        pruneParkingRefs(openedAt);
+        elements.parkingLotInput.value = "";
+        updateOutput(`Saved in ${target.name}.`);
+    });
 }
 
 function clearParkingLot() {
     const section = currentParkingSection();
+    if (!section.items.length || !window.confirm(`Clear all items in “${section.name}”?`)) return;
     if (section.id === "tasks") {
         updateTodoTasks(() => {
             state.todoTasks = [];
@@ -1582,27 +2029,50 @@ function clearParkingLot() {
         });
         return;
     }
-    if (!section.items.length) return;
-    section.items.length = 0;
-    updateOutput(`${section.name} cleared.`);
-    saveAndRender();
+    return updateFocusDraft(() => {
+        const target = findThoughtSection(section.id);
+        if (!target) return false;
+        target.items.length = 0;
+        state.parkingRefs = state.parkingRefs.filter(item => item.section !== target.id);
+        updateOutput(`${target.name} cleared.`);
+    });
 }
 
 function handleParkingLotAction(event) {
     const button = event.target.closest("button[data-parking-action]");
     if (!button) return;
 
-    const section = currentParkingSection();
-    if (section.id === "tasks") {
+    if (button.dataset.todoId) {
         handleTodoAction(button);
         return;
     }
-    const index = Number(button.dataset.parkingIndex);
-    const thought = section.items[index];
-    if (!thought) return;
-    section.items.splice(index, 1);
-    updateOutput("Item dismissed from the parking lot.");
-    saveAndRender();
+    const { parkingSection, parkingText, parkingId } = button.dataset;
+    return updateFocusDraft(() => {
+        const section = findThoughtSection(parkingSection);
+        const ref = state.parkingRefs.find(item => item.section === parkingSection && item.text === parkingText);
+        if (!section || (ref?.id ?? "") !== parkingId || !section.items.includes(parkingText)) return false;
+        section.items.splice(section.items.indexOf(parkingText), 1);
+        state.parkingRefs = state.parkingRefs.filter(item => item !== ref);
+        updateOutput("Item dismissed from the parking lot.");
+    });
+}
+
+function findThoughtSection(id) {
+    if (id === "thoughts") return { id, name: "Distracting Thoughts", items: state.parkingLot };
+    return state.parkingSections.find(section => section.id === id);
+}
+
+function readParkingRefs(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(item => isTodoId(item?.id) && (item.section === "thoughts" || /^list-[a-f0-9-]+$/.test(item.section)) && shortText(item.text, 160))
+        .map(({ id, section, text, openedAt }) => ({ id, section, text: shortText(text, 160), openedAt: validTimestamp(openedAt) }));
+}
+
+function pruneParkingRefs(openedAt) {
+    state.parkingRefs = state.parkingRefs.filter(item => {
+        const section = findThoughtSection(item.section);
+        return section && (section.items.includes(item.text) || (openedAt && item.openedAt === openedAt));
+    });
 }
 
 function updateTodoTasks(change) {
@@ -1643,17 +2113,7 @@ async function handleTodoAction(button) {
         openTodoSystem(id);
         return;
     }
-    if (action === "start") {
-        await withSessionLock(() => {
-            if (canUseStorage) refreshSharedSession();
-            const task = state.todoTasks.find(item => item.id === id && !item.done);
-            if (task && beginSession(null, sanitizeSessionTodo(task))) {
-                elements.timerDisplay.scrollIntoView({ block: "center" });
-                elements.timerDisplay.focus({ preventScroll: true });
-            }
-        });
-        return;
-    }
+    if (action === "start") return startTodoFocus(id);
     await updateTodoTasks(() => {
         const task = state.todoTasks.find(item => item.id === id);
         if (!task) return false;
@@ -1664,6 +2124,17 @@ async function handleTodoAction(button) {
         }
     });
     if (action === "toggle") elements.parkingLotList.querySelector(`[data-todo-id="${id}"][data-parking-action="toggle"]`)?.focus();
+}
+
+function startTodoFocus(id) {
+    return withSessionLock(() => {
+        if (canUseStorage) refreshSharedSession();
+        const task = state.todoTasks.find(item => item.id === id && !item.done);
+        if (task && beginSession(null, sanitizeSessionTodo(task))) {
+            elements.timerDisplay.scrollIntoView({ block: "center" });
+            elements.timerDisplay.focus({ preventScroll: true });
+        }
+    });
 }
 
 function openTodoSystem(id) {
@@ -1849,6 +2320,7 @@ function render() {
     renderFocusEnvironment();
     renderParkingLot();
     renderSessionHistory();
+    renderFocusProgress();
 }
 
 function renderTabs() {
@@ -1878,6 +2350,8 @@ function renderStatusBits() {
     elements.timerNote.textContent = getTimerNote();
     const sessionIsActive = state.sessionState !== "idle";
     elements.startBtn.disabled = sessionIsActive;
+    elements.stuckBtn.hidden = sessionIsActive;
+    if (elements.stuckDialog.open && (sessionIsActive || state.activeTab !== "focus")) elements.stuckDialog.close();
     elements.startBtn.textContent = state.sessionState === "paused"
         ? "Session Paused"
         : state.sessionState === "running"
@@ -1895,6 +2369,7 @@ function renderSessionControls() {
     elements.breakBtn.disabled = isDisabled || state.sessionState === "awaiting-result";
     elements.breakBtn.textContent = state.sessionState === "paused" ? "Resume" : "Break";
     elements.breakBtn.setAttribute("aria-pressed", String(state.sessionState === "paused"));
+    if (document.getElementById("togetherDialog")?.open && !document.getElementById("togetherCountdown").hidden) drawSharedStart();
 }
 
 function renderTimer() {
@@ -2091,14 +2566,25 @@ function renderFocusEnvironment() {
 
 function renderParkingLot() {
     const section = currentParkingSection();
-    selectedParkingSection = section.id;
+    const needsDestination = Boolean(elements.parkingLotInput.value.trim()) && selectedParkingSection !== section.id;
+    selectedParkingSection = needsDestination ? null : section.id;
     const select = document.getElementById("parkingSection");
     const choices = [
         { id: "thoughts", name: "Distracting Thoughts" },
         { id: "tasks", name: "To-Do Tasks" },
         ...state.parkingSections
     ];
-    select.replaceChildren(...choices.map(({ id, name }) => new Option(name, id, false, id === section.id)));
+    const options = choices.map(({ id, name }) => new Option(name, id, false, id === selectedParkingSection));
+    if (needsDestination) {
+        const placeholder = new Option("Choose a section", "", false, true);
+        placeholder.disabled = true;
+        options.unshift(placeholder);
+    }
+    select.replaceChildren(...options);
+    const draftStatus = document.getElementById("parkingDraftStatus");
+    draftStatus.hidden = !needsDestination;
+    draftStatus.textContent = needsDestination ? "That section was removed. Your draft is still here. Choose a section before parking it." : "";
+    elements.parkThoughtBtn.disabled = needsDestination;
     document.getElementById("parkingSectionTitle").textContent = section.name;
     document.getElementById("deleteParkingSection").hidden = !section.id.startsWith("list-");
     elements.parkingLotList.replaceChildren();
@@ -2113,13 +2599,20 @@ function renderParkingLot() {
     }
 
     const systems = section.id === "tasks" ? readBuilderSystems() : [];
-    section.items.forEach((thought, index) => {
+    section.items.forEach((thought) => {
         const item = document.createElement("li");
         const copy = document.createElement("span");
         copy.textContent = section.id === "tasks" ? thought.text : thought;
         const actions = document.createElement("div");
         actions.className = "parking-lot-item-actions";
         if (section.id === "tasks") {
+            const bookmark = findRestartBookmark({ kind: "todo", id: thought.id, action: "" });
+            if (bookmark) {
+                const next = document.createElement("small");
+                next.textContent = `Next time: ${bookmark}`;
+                next.className = "todo-restart-note";
+                copy.append(document.createElement("br"), next);
+            }
             item.classList.toggle("parked-task-done", thought.done);
             const linked = systems.some(system => system?.sourceTaskId === thought.id);
             const toggle = todoAction(thought, "toggle", thought.done ? "Undo" : "Done");
@@ -2138,12 +2631,449 @@ function renderParkingLot() {
             dismissButton.type = "button";
             dismissButton.className = "text-action parking-dismiss";
             dismissButton.dataset.parkingAction = "dismiss";
-            dismissButton.dataset.parkingIndex = String(index);
+            dismissButton.dataset.parkingSection = section.id;
+            dismissButton.dataset.parkingText = thought;
+            dismissButton.dataset.parkingId = state.parkingRefs.find(item => item.section === section.id && item.text === thought)?.id ?? "";
             dismissButton.textContent = "Dismiss";
             actions.append(dismissButton);
         }
         item.append(copy, actions);
         elements.parkingLotList.append(item);
+    });
+}
+
+function shortText(value, length = 240) {
+    return typeof value === "string" ? value.trim().slice(0, length) : "";
+}
+
+function readRestartBookmarks(value) {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap(row => {
+        if (!row || !shortText(row.text)) return [];
+        if (row.kind === "todo" && isTodoId(row.id)) return [{ kind: row.kind, id: row.id, action: "", text: shortText(row.text) }];
+        if (row.kind === "system" && /^\d{1,20}$/.test(row.id) && shortText(row.action, 500)) {
+            return [{ kind: row.kind, id: row.id, action: shortText(row.action, 500), text: shortText(row.text) }];
+        }
+        return [];
+    });
+}
+
+function bookmarkTarget(system = state.sessionSystem, task = state.sessionTodo) {
+    if (system) return { kind: "system", id: system.id, action: system.action };
+    return task ? { kind: "todo", id: task.id, action: "" } : null;
+}
+
+function sameBookmark(first, second) {
+    return first.kind === second.kind && first.id === second.id && first.action === second.action;
+}
+
+function findRestartBookmark(target) {
+    return target ? state.restartBookmarks.find(item => sameBookmark(item, target))?.text ?? "" : "";
+}
+
+export function systemRestartBookmark(id, action) {
+    return findRestartBookmark({ kind: "system", id, action });
+}
+
+function prepareFocusFollowup(openedAt) {
+    if (!isFocusPage) return;
+    const target = bookmarkTarget();
+    const ids = state.parkingRefs.filter(item => item.openedAt === openedAt).map(item => item.id);
+    focusFollowup = target || ids.length ? { target, ids, openedAt, hadThoughts: ids.length > 0 } : null;
+}
+
+function bindFocusFollowup() {
+    const get = id => document.getElementById(id);
+    const bookmark = get("focusBookmarkText");
+    const list = get("focusThoughtReviewList");
+
+    get("openFocusFollowup").addEventListener("click", openFocusFollowup);
+    get("focusBookmarkForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const target = focusFollowup?.target;
+        if (!target) return;
+        const text = shortText(bookmark.value);
+        await updateFocusDraft(() => {
+            if (focusFollowup?.target !== target) return false;
+            const exists = target.kind === "todo" ? state.todoTasks.some(item => item.id === target.id)
+                : readBuilderSystems().some(item => item.id === target.id);
+            if (!exists) {
+                get("focusBookmarkFeedback").textContent = "This task is no longer available.";
+                return false;
+            }
+            state.restartBookmarks = state.restartBookmarks.filter(item => !sameBookmark(item, target));
+            if (text) state.restartBookmarks.push({ ...target, text });
+            get("focusBookmarkFeedback").textContent = text ? "Restart bookmark saved." : "Restart bookmark cleared.";
+        });
+    });
+    list.addEventListener("click", async (event) => {
+        const button = event.target.closest("button[data-thought-action]");
+        const review = focusFollowup;
+        if (!button || !review) return;
+        const { thoughtId, thoughtAction } = button.dataset;
+        const feedback = get("focusThoughtFeedback");
+        await updateFocusDraft(() => {
+            if (review !== focusFollowup || !review.ids.includes(thoughtId)) return false;
+            const ref = state.parkingRefs.find(item => item.id === thoughtId && item.openedAt === review.openedAt);
+            const section = ref && findThoughtSection(ref.section);
+            if (!section) {
+                feedback.textContent = "That thought is no longer in the Parking Lot.";
+                return false;
+            }
+            if (thoughtAction === "todo") {
+                if (state.todoTasks.length >= 50 && !state.todoTasks.some(task => task.text === ref.text)) {
+                    feedback.textContent = "To-Do Tasks is full. Make space and try again.";
+                    return false;
+                }
+                if (!state.todoTasks.some(task => task.text === ref.text)) state.todoTasks.unshift({ id: crypto.randomUUID(), text: ref.text, done: false });
+            }
+            const index = section.items.indexOf(ref.text);
+            if (thoughtAction === "keep") {
+                if (index < 0) section.items.unshift(ref.text);
+                if (section.id === "thoughts") section.items.splice(5);
+                ref.openedAt = null;
+            } else {
+                if (index >= 0) section.items.splice(index, 1);
+                state.parkingRefs = state.parkingRefs.filter(item => item.id !== thoughtId);
+            }
+            review.ids = review.ids.filter(id => id !== thoughtId);
+            feedback.textContent = { keep: "Kept in the Parking Lot.", todo: "Added to To-Do Tasks.", dismiss: "Thought dismissed." }[thoughtAction];
+        });
+        renderThoughtReview();
+    });
+}
+
+function openFocusFollowup() {
+    if (!focusFollowup || state.sessionState !== "idle") return;
+    document.getElementById("focusBookmarkForm").hidden = !focusFollowup.target;
+    document.getElementById("focusBookmarkText").value = findRestartBookmark(focusFollowup.target);
+    document.getElementById("focusBookmarkFeedback").textContent = "";
+    document.getElementById("focusThoughtFeedback").textContent = "";
+    renderThoughtReview();
+    document.getElementById("focusFollowupDialog").showModal();
+}
+
+function renderThoughtReview() {
+    const list = document.getElementById("focusThoughtReviewList");
+    const refs = state.parkingRefs.filter(item => focusFollowup?.ids.includes(item.id)
+        && item.openedAt === focusFollowup.openedAt && findThoughtSection(item.section));
+    document.getElementById("focusThoughtReview").hidden = !focusFollowup?.hadThoughts;
+    list.replaceChildren();
+    for (const ref of refs) {
+        const row = document.createElement("li");
+        const actions = document.createElement("div");
+        actions.className = "parking-lot-item-actions";
+        for (const [action, label] of [["todo", "Make To-Do"], ["keep", "Keep for later"], ["dismiss", "Dismiss"]]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "text-action";
+            button.dataset.thoughtAction = action;
+            button.dataset.thoughtId = ref.id;
+            button.textContent = label;
+            actions.append(button);
+        }
+        row.append(ref.text, actions);
+        list.append(row);
+    }
+}
+
+function renderFocusProgress() {
+    const today = localDay();
+    renderedFocusDay = today;
+    const get = id => document.getElementById(id);
+    const streak = streakForToday(state.dailyStreak, today);
+    const count = streak?.count ?? 0;
+    const freezes = streak?.freezes ?? 2;
+    const flame = !count ? "out" : streak.frozen ? "frozen" : "lit";
+    get("dailyStreak").dataset.flame = flame;
+    get("streakCount").textContent = `${count} ${count === 1 ? "day" : "days"}`;
+    get("streakDetail").textContent = `${freezes} ${freezes === 1 ? "freeze" : "freezes"} · ${flame === "frozen" ? "Protected" : `Flame ${flame}`}`;
+
+    const bookmark = findRestartBookmark(bookmarkTarget());
+    get("focusBookmark").hidden = !bookmark;
+    get("focusBookmark").textContent = bookmark ? `Pick up here: ${bookmark}` : "";
+    get("focusAdvice").hidden = !state.focusAdvice;
+    get("focusAdviceText").textContent = state.focusAdvice;
+    const idle = state.sessionState === "idle";
+    const last = lastFocusActivity();
+    const hideReturn = !idle || !last || localDay(last) > today - 3 || state.dismissedReturnAt === last;
+    get("focusReturn").hidden = hideReturn;
+    get("homeReturn").hidden = hideReturn;
+    const nextTask = state.todoTasks.find(item => !item.done);
+    for (const button of [get("returnTask"), get("homeReturnTask")]) {
+        button.hidden = !nextTask;
+        button.dataset.taskId = nextTask?.id ?? "";
+        button.textContent = nextTask ? `Start: ${nextTask.text}` : "";
+    }
+    get("focusFollowup").hidden = !idle || !focusFollowup || !(focusFollowup.target || focusFollowup.ids.length);
+    completionPopup.querySelector("[data-success-followup]").hidden = get("focusFollowup").hidden;
+    get("openFocusFollowup").textContent = focusFollowup?.target && focusFollowup.ids.length ? "Review parked thoughts and next step"
+        : focusFollowup?.target ? "Save a restart bookmark" : "Review parked thoughts";
+    if (get("focusFollowupDialog").open) renderThoughtReview();
+    if (state.activeTab === "home" && get("studyRecap").open) renderStudyRecap();
+}
+
+function lastFocusActivity() {
+    return state.lastFocusAt ?? state.sessionHistory.find(entry => entry.result === "completed" || entry.result === "failed")?.endedAt ?? null;
+}
+
+function renderStudyRecap() {
+    const recap = studyRecap(state.sessionHistory, localDay());
+    const content = document.getElementById("studyRecapContent");
+    const summary = document.createElement("p");
+    summary.textContent = recap.total ? `${recap.completed} of ${recap.total} kept sessions completed this week (Monday to Sunday).`
+        : "Keep a Focus, To-Do, or System session this week to see your recap.";
+    content.replaceChildren(summary);
+    if (!recap.total) return;
+    for (const [index, title] of ["Planned session length", "Start time", "Starting tool"].entries()) {
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        const list = document.createElement("ul");
+        for (const { label, completed, total } of recap.groups[index]) {
+            const row = document.createElement("li");
+            row.textContent = `${label} · ${completed}/${total} completed (${Math.round(completed / total * 100)}%)${total < 3 ? " · small sample" : ""}`;
+            list.append(row);
+        }
+        content.append(heading, list);
+    }
+}
+
+function bindTogether() {
+    const get = id => document.getElementById(id);
+    const dialog = get("togetherDialog");
+    const form = get("togetherForm");
+    const invite = get("togetherInvite");
+    const feedback = get("togetherFeedback");
+    const link = get("togetherLink");
+    get("joinTogether").addEventListener("click", () => {
+        const shared = readSharedStart(location.hash);
+        if (shared) withSessionLock(() => {
+            if (canUseStorage) refreshSharedSession();
+            beginSession(null, null, shared);
+        });
+    });
+    get("togetherComplete").addEventListener("click", () => reviewOutcome("completed"));
+    get("togetherDistracted").addEventListener("click", markDistracted);
+    get("togetherBreak").addEventListener("click", takeBreak);
+    get("togetherFail").addEventListener("click", () => reviewOutcome("failed"));
+    get("openTogether").addEventListener("click", () => {
+        const soon = new Date(Date.now() + 120_000);
+        soon.setSeconds(0, 0);
+        get("togetherStart").value = new Date(soon.getTime() - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+        get("togetherCountdown").hidden = true;
+        form.hidden = false;
+        invite.hidden = true;
+        feedback.textContent = "";
+        dialog.showModal();
+    });
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        const start = new Date(get("togetherStart").value).getTime();
+        if (!Number.isFinite(start) || start <= Date.now()) {
+            feedback.textContent = "Pick a start time in the future.";
+            return;
+        }
+        const fields = new URLSearchParams({ start: String(start), minutes: get("togetherMinutes").value });
+        const task = shortText(get("togetherTask").value, 120);
+        if (task) fields.set("task", task);
+        const url = new URL("friction_html.html", location.href);
+        url.hash = `together?${fields}`;
+        link.value = url.href;
+        get("openTogetherInvite").href = url.href;
+        invite.hidden = false;
+        const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+        const message = task ? "Anyone with the link can read the task label." : "Your shared start link is ready.";
+        feedback.textContent = local ? `${message} Use the hosted Friction site to make a link for another device.` : message;
+    });
+    get("copyTogether").addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(link.value);
+            feedback.textContent = "Link copied.";
+        } catch {
+            link.focus();
+            link.select();
+            feedback.textContent = "Copy the selected link to share it.";
+        }
+    });
+    dialog.addEventListener("close", () => {
+        if (location.hash.startsWith("#together?")) history.replaceState(null, "", "#focus-session");
+    });
+}
+
+function openSharedStart() {
+    const dialog = document.getElementById("togetherDialog");
+    document.getElementById("togetherForm").hidden = true;
+    document.getElementById("togetherInvite").hidden = true;
+    document.getElementById("togetherCountdown").hidden = false;
+    document.getElementById("togetherFeedback").textContent = "";
+    drawSharedStart();
+    if (!dialog.open) dialog.showModal();
+}
+
+function drawSharedStart() {
+    const shared = readSharedStart(location.hash);
+    const details = document.getElementById("togetherDetails");
+    const clock = document.getElementById("togetherClock");
+    const status = document.getElementById("togetherStatus");
+    const join = document.getElementById("joinTogether");
+    const controls = document.getElementById("togetherControls");
+    if (!shared) {
+        join.hidden = true;
+        controls.hidden = true;
+        details.textContent = "";
+        clock.textContent = "";
+        status.textContent = "This shared start link is invalid.";
+        return;
+    }
+    const now = Date.now();
+    const waiting = now < shared.start;
+    const end = waiting ? shared.start : shared.start + shared.minutes * 60_000;
+    const left = Math.max(0, Math.ceil((end - now) / 1000));
+    const idle = state.sessionState === "idle";
+    const joined = !idle && shared.start === state.sessionShared?.start && shared.minutes === state.sessionShared.minutes;
+    join.hidden = !idle || waiting || !left;
+    controls.hidden = !joined;
+    if (joined) {
+        const time = state.sessionState === "awaiting-result" ? 0 : state.timeLeft;
+        const format = `${Math.floor(time / 60)}:${String(time % 60).padStart(2, "0")}`;
+        const distractions = `${state.currentDistractionCount} distraction${state.currentDistractionCount === 1 ? "" : "s"}`;
+        const breaks = `${state.currentBreakCount} break${state.currentBreakCount === 1 ? "" : "s"}`;
+        document.getElementById("togetherPersonal").textContent = `Your session: ${format}${state.sessionState === "paused" ? " · Paused" : ""} · ${distractions} · ${breaks}`;
+        document.getElementById("togetherDistracted").disabled = elements.distractedBtn.disabled;
+        const breakButton = document.getElementById("togetherBreak");
+        breakButton.disabled = elements.breakBtn.disabled;
+        breakButton.textContent = elements.breakBtn.textContent;
+    }
+    details.textContent = `${shared.minutes} minutes · ${new Date(shared.start).toLocaleString()}${shared.task ? ` · ${shared.task}` : ""}`;
+    clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    const message = waiting ? "Until the shared start" : left
+        ? (!idle && !joined ? "Finish your other Focus session before joining." : "Shared work time remaining")
+        : "This shared countdown has ended.";
+    if (status.textContent !== message) status.textContent = message;
+}
+
+function backupAppSnapshot(source) {
+    const data = Object.fromEntries(Object.keys(defaultState).map(key => [key, source[key]]));
+    if (data.sessionState !== "idle") {
+        if (data.sessionBaseline) Object.assign(data, data.sessionBaseline);
+        else {
+            data.totalDistractionCount = Math.max(0, data.totalDistractionCount - data.currentDistractionCount);
+            data.totalBreakCount = Math.max(0, data.totalBreakCount - data.currentBreakCount);
+        }
+        data.focusAdvice = "";
+        data.startTool = null;
+    }
+    return {
+        ...data, activeTab: "home", sessionState: "idle", restoredAt: null,
+        sessionBaseline: null, sessionOpenedAt: null, sessionShared: null, timerStartedAt: null, timerEndsAt: null, startHour: null,
+        currentDistractionCount: 0, currentBreakCount: 0, systemTask: "", sessionSystem: null, sessionTodo: null,
+        resumeEnvironmentAfterBreak: false, timeLeft: data.sessionDuration * 60,
+        focusEnvironment: { ...data.focusEnvironment, isPlaying: false }
+    };
+}
+
+function downloadFrictionBackup() {
+    const app = backupAppSnapshot(canUseStorage ? loadState() : state);
+    const builder = sanitizeSystemStore(JSON.parse(localStorage.getItem(SYSTEM_BUILDER_STORAGE_KEY) ?? "{}"));
+    const friendNote = localStorage.getItem(FRIEND_NOTE_KEY)?.slice(0, 4000) ?? "";
+    const data = { format: "friction-backup", version: 1, exportedAt: Date.now(), app, builder, friendNote };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `friction-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function readFrictionBackup(raw) {
+    const record = value => value && typeof value === "object" && !Array.isArray(value);
+    if (!record(raw) || raw.format !== "friction-backup" || raw.version !== 1 || !validTimestamp(raw.exportedAt)) {
+        throw new Error("Choose a supported Friction backup file.");
+    }
+    const { app, builder, friendNote } = raw;
+    const requiredLists = ["todoTasks", "sessionHistory", "parkingLot", "parkingSections", "parkingRefs", "restartBookmarks"];
+    if (!record(app) || !record(builder) || !record(app.settings) || !record(app.focusEnvironment)
+        || !record(app.adaptiveProfile) || typeof friendNote !== "string" || friendNote.length > 4000
+        || !requiredLists.every(key => Array.isArray(app[key])) || !Array.isArray(builder.systems)
+        || !builder.systems.every(system => record(system) && typeof system.id === "string" && /^\d{1,20}$/.test(system.id))) {
+        throw new Error("This backup is missing valid Friction data.");
+    }
+    const sanitized = backupAppSnapshot(sanitizeState(app));
+    const systems = sanitizeSystemStore(builder);
+    if (requiredLists.some(key => sanitized[key].length !== app[key].length) || systems.systems.length !== builder.systems.length
+        || new Set(builder.systems.map(system => system.id)).size !== builder.systems.length) {
+        throw new Error("This backup contains invalid or duplicate records. Your current data has not changed.");
+    }
+    return { app: sanitized, builder: systems, friendNote };
+}
+
+function bindBackup() {
+    const get = id => document.getElementById(id);
+    const dialog = get("restoreDialog");
+    const confirm = get("restoreFriction");
+    let pending;
+    let selection = 0;
+    function download(feedback) {
+        return withSessionLock(() => {
+            try {
+                downloadFrictionBackup();
+                feedback.textContent = "Backup download started.";
+            } catch {
+                feedback.textContent = "The backup could not be read from this browser.";
+            }
+        });
+    }
+    get("exportFriction").addEventListener("click", () => download(get("backupFeedback")));
+    get("chooseFrictionBackup")?.addEventListener("click", () => get("importFriction").click());
+    get("exportBeforeRestore").addEventListener("click", () => download(get("restoreFeedback")));
+    get("exportBeforeReset").addEventListener("click", () => download(get("resetBackupFeedback")));
+    get("importFriction").addEventListener("change", async (event) => {
+        const id = ++selection;
+        const file = event.target.files[0];
+        event.target.value = "";
+        if (!file) return;
+        const feedback = get("backupFeedback");
+        pending = null;
+        feedback.textContent = "";
+        try {
+            if (file.size > 24_000_000) throw new Error("This file is too large to restore in browser storage.");
+            const backup = readFrictionBackup(JSON.parse(await file.text()));
+            if (id !== selection) return;
+            pending = backup;
+            const counts = [[backup.app.todoTasks.length, "To-Do task"], [backup.builder.systems.length, "system"], [backup.app.sessionHistory.length, "session"]];
+            const items = counts.map(([count, label]) => `${count} ${label}${count === 1 ? "" : "s"}`).join(", ");
+            get("restoreSummary").textContent = `${items}, settings, progress, and ${backup.friendNote ? "a friend note" : "no friend note"}.`;
+            get("restoreFeedback").textContent = "";
+            confirm.disabled = false;
+            if (!dialog.open) dialog.showModal();
+        } catch (error) {
+            if (id === selection) feedback.textContent = error instanceof SyntaxError ? "This is not a valid Friction JSON backup." : error.message;
+        }
+    });
+    dialog.addEventListener("close", () => { pending = null; });
+    confirm.addEventListener("click", async () => {
+        if (!pending) return;
+        const backup = pending;
+        confirm.disabled = true;
+        try {
+            await withSessionLock(() => {
+                if (pending !== backup) return;
+                if (state.sessionState !== "idle" || loadState().sessionState !== "idle") throw new Error("Finish the active Focus session before restoring a backup.");
+                const app = { ...backup.app, restoredAt: crypto.randomUUID() };
+                replaceBackupRecords(localStorage, [
+                    [FRIEND_NOTE_KEY, backup.friendNote || null],
+                    [SYSTEM_BUILDER_STORAGE_KEY, JSON.stringify(backup.builder)],
+                    [STORAGE_KEY, JSON.stringify(app)]
+                ]);
+                history.replaceState(null, "", location.pathname + location.search);
+                location.reload();
+            });
+        } catch (error) {
+            get("restoreFeedback").textContent = error.message;
+            confirm.disabled = false;
+        }
     });
 }
 
@@ -2392,6 +3322,8 @@ function showStorageWarning() {
 
 function initializeLocalStorageMode() {
     elements.appShell.hidden = false;
+    const startup = document.getElementById("appStartup");
+    if (startup) startup.hidden = true;
     elements.signOutBtn.disabled = !canUseStorage;
     elements.authUserLabel.textContent = canUseStorage ? "This Browser" : "Temporary Tab";
     elements.syncStatusLabel.textContent = canUseStorage
@@ -2404,8 +3336,10 @@ function scheduleLocalSave() {
     // Kept as a no-op so older event handlers can keep using saveAndRender().
 }
 
-function recordLocalSession({ result, durationMinutes, distractions, breaks, system, task }) {
-    const entry = { result, endedAt: Date.now(), minutes: durationMinutes, distractions, breaks, type: sessionType(system, task) };
+function recordLocalSession({ result, durationMinutes, distractions, breaks, system, task, startHour, startTool }) {
+    const endedAt = Date.now();
+    const entry = { result, endedAt, endedDay: localDay(endedAt), minutes: durationMinutes, distractions, breaks, type: sessionType(system, task), startTool };
+    if (startHour !== null) entry.startHour = startHour;
     if (task) {
         entry.task = task;
         if (result === "completed") {
@@ -2523,6 +3457,7 @@ function updateResetDataConfirmation() {
 }
 
 function clearResetDataConfirmation() {
+    document.getElementById("resetBackupFeedback").textContent = "";
     elements.resetDataInput.value = "";
     elements.confirmResetDataBtn.disabled = true;
 }
@@ -2540,6 +3475,8 @@ async function confirmLocalDataReset() {
 
     elements.confirmResetDataBtn.disabled = true;
     const clear = () => {
+        window.localStorage.removeItem(GUIDE_KEY);
+        window.localStorage.removeItem(FRIEND_NOTE_KEY);
         window.localStorage.removeItem(STORAGE_KEY);
         window.localStorage.removeItem(SYSTEM_BUILDER_STORAGE_KEY);
     };
@@ -2558,10 +3495,12 @@ function getSessionSnapshot(result) {
         result,
         system: state.sessionSystem,
         task: state.sessionTodo,
-        durationMinutes: state.sessionBaseline?.sessionDuration ?? state.sessionDuration,
+        durationMinutes: state.sessionShared?.minutes ?? state.sessionBaseline?.sessionDuration ?? state.sessionDuration,
         distractions: state.currentDistractionCount,
         breaks: state.currentBreakCount,
         startedAt: state.timerStartedAt ? new Date(state.timerStartedAt).toISOString() : null,
+        startHour: state.startHour ?? (state.timerStartedAt ? new Date(state.timerStartedAt).getHours() : null),
+        startTool: state.startTool ?? "direct",
         successStreak: state.successStreak,
         failStreak: state.failStreak,
         petLevel: state.petLevel
@@ -2601,6 +3540,17 @@ function updateClockDisplay() {
         minute: "2-digit",
         second: "2-digit"
     });
+    if (location.hash.startsWith("#together?") && document.getElementById("togetherDialog").open) drawSharedStart();
+    const today = localDay();
+    if (today === renderedFocusDay) return;
+    renderFocusProgress();
+    reconcileDailyStreak(today);
+}
+
+function reconcileDailyStreak(today) {
+    if (canUseStorage && streakForToday(state.dailyStreak, today) !== state.dailyStreak) {
+        updateFocusDraft(() => streakForToday(state.dailyStreak, today) !== state.dailyStreak);
+    }
 }
 
 function updateTheme(themeName) {
@@ -2897,7 +3847,7 @@ function getOrCreateAudioContext() {
 function syncSoundMode() {
     stopBackgroundSound();
 
-    if (state.settings.soundMode === "off") {
+    if (quietBreakActive || state.settings.soundMode === "off") {
         return;
     }
 
@@ -2919,19 +3869,20 @@ function syncSoundMode() {
 function syncFocusEnvironment(forceReload = false) {
     if (!isFocusPage) return;
     const descriptor = getCurrentEnvironmentDescriptor();
-    if (forceReload || lastFocusEmbedUrl !== descriptor.embedUrl) {
+    const embedUrl = quietBreakActive ? "about:blank" : descriptor.embedUrl;
+    if (forceReload || lastFocusEmbedUrl !== embedUrl) {
         const frame = elements.focusMediaFrame;
-        if (descriptor.provider === "spotify" && descriptor.embedUrl !== "about:blank") {
+        if (descriptor.provider === "spotify" && embedUrl !== "about:blank") {
             frame.setAttribute("allow", "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture");
             frame.setAttribute("allowfullscreen", "");
         } else {
             frame.removeAttribute("allow");
             frame.removeAttribute("allowfullscreen");
         }
-        frame.src = descriptor.embedUrl;
-        lastFocusEmbedUrl = descriptor.embedUrl;
+        frame.src = embedUrl;
+        lastFocusEmbedUrl = embedUrl;
     }
-    if (!descriptor.isGenerated || !state.focusEnvironment.isPlaying || state.sessionState === "paused") {
+    if (quietBreakActive || !descriptor.isGenerated || !state.focusEnvironment.isPlaying || state.sessionState === "paused") {
         stopGeneratedEnvironment();
     } else if (forceReload || activeGeneratedTrackId !== state.focusEnvironment.selectedTrackId) {
         startGeneratedEnvironment();
@@ -3507,7 +4458,7 @@ async function sendTimerNotification() {
 }
 
 document.addEventListener("keydown", (event) => {
-    if (!isFocusPage || event.defaultPrevented || event.target.closest?.("button, a, input, select, textarea, summary, [contenteditable]")) {
+    if (!isFocusPage || document.querySelector("dialog[open]") || event.defaultPrevented || event.target.closest?.("button, a, input, select, textarea, summary, [contenteditable]")) {
         return;
     }
     if (event.code === "Space" && state.activeTab === "focus" && state.sessionState === "idle") {

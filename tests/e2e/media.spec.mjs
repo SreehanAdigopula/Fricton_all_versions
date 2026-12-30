@@ -103,7 +103,7 @@ test("footer links to rules, policies, and the public feedback form on mobile", 
     const footer = page.locator(".site-footer");
     await expect(footer).toContainText("Need the ground rules or help?");
     await expect(footer.getByRole("link", { name: "App Rules" })).toHaveAttribute("href", "app-rules.html");
-    await expect(footer.getByRole("link", { name: "Policies" })).toHaveAttribute("href", "policies.html");
+    await expect(footer.getByRole("link", { name: "Privacy & Terms", exact: true })).toHaveAttribute("href", "policies.html");
     const feedback = footer.getByRole("link", { name: "Questions & feedback form" });
     await expect(feedback).toHaveAttribute("href", "https://docs.google.com/forms/d/e/1FAIpQLSf4PdK-JP6FYF6TwuzfrzJkB_G1odhQgsdREWBqOr_Fbipi5A/viewform");
     await expect(feedback).toHaveAttribute("rel", "noopener noreferrer");
@@ -112,9 +112,12 @@ test("footer links to rules, policies, and the public feedback form on mobile", 
     await footer.getByRole("link", { name: "App Rules" }).click();
     await expect(page.getByRole("heading", { name: "App Rules" })).toBeVisible();
     await expect(page.getByText(/keeping a completed session shows a dismissible message/i)).toBeVisible();
+    await expect(page.getByText("Download backup first", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.getByRole("navigation", { name: "Rules and policy links" }).getByRole("link", { name: "Policies" }).click();
-    await expect(page.getByRole("heading", { name: "Privacy & Prototype Use" })).toBeVisible();
+    await page.getByRole("navigation", { name: "Rules and policy links" }).getByRole("link", { name: "Privacy & Terms", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Privacy & Terms", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Prototype Terms of Use" })).toBeVisible();
+    await expect(page.getByText(/each person’s timer, distractions, breaks, and results are tracked separately/i)).toBeVisible();
     await expect(page.getByText(/Friction can show a generic time-up alert on your device/i)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

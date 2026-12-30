@@ -7,6 +7,7 @@ const failures = [];
 const requiredFiles = [
     "friction_html.html",
     "frictionJS.js",
+    "focus-progress.js",
     "fictioncss.css",
     "friction-logo.svg",
     "favicon.svg",
@@ -60,7 +61,10 @@ check(policies.includes("Spotify’s official player") && policies.includes("opt
 check(mainHtml.includes("https://docs.google.com/forms/d/e/1FAIpQLSf4PdK-JP6FYF6TwuzfrzJkB_G1odhQgsdREWBqOr_Fbipi5A/viewform"), "The feedback form link is missing.");
 
 const petDrawings = new Set();
-for (const pet of ["dragon", "dog", "cat", "chicken", "phoenix", "owl", "fox", "wolf", "bunny", "turtle"]) {
+const petSelect = mainHtml.match(/<select id="petAppearanceSelect"[\s\S]*?<\/select>/)?.[0] ?? "";
+const pets = [...petSelect.matchAll(/<option value="([^"]+)"/g)].map(([, pet]) => pet);
+check(pets.length === 15 && new Set(pets).size === pets.length, "Pet Appearance should list 15 different buddies.");
+for (const pet of pets) {
     for (const stage of ["baby", "teen", "adult", "evolved", "full"]) {
         const moods = ["evolved", "full"].includes(stage) ? ["steady"] : ["steady", "sad"];
         for (const mood of moods) {

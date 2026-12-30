@@ -1523,7 +1523,8 @@ body.shapes-calm .app-shell::after {
     clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
 
-.reset-data-dialog {
+.reset-data-dialog,
+.stuck-dialog {
     width: min(560px, calc(100vw - 2rem));
     margin: auto;
     padding: 0;
@@ -1534,7 +1535,8 @@ body.shapes-calm .app-shell::after {
     font: inherit;
 }
 
-.reset-data-dialog::backdrop {
+.reset-data-dialog::backdrop,
+.stuck-dialog::backdrop {
     background: rgba(22, 24, 28, 0.68);
 }
 
@@ -1937,6 +1939,17 @@ body.shapes-calm .app-shell::after {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
+}
+
+.rules-grid {
+    display: block;
+    columns: 2 28rem;
+    column-gap: 1.25rem;
+}
+
+.rules-grid > .board-card {
+    break-inside: avoid;
+    margin-bottom: 1.25rem;
 }
 
 .policy-list {
