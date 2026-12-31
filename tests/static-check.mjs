@@ -63,7 +63,7 @@ check(mainHtml.includes("https://docs.google.com/forms/d/e/1FAIpQLSf4PdK-JP6FYF6
 const petDrawings = new Set();
 const petSelect = mainHtml.match(/<select id="petAppearanceSelect"[\s\S]*?<\/select>/)?.[0] ?? "";
 const pets = [...petSelect.matchAll(/<option value="([^"]+)"/g)].map(([, pet]) => pet);
-check(pets.length === 15 && new Set(pets).size === pets.length, "Pet Appearance should list 15 different buddies.");
+check(pets.length === 25 && new Set(pets).size === pets.length, "Pet Appearance should list 25 different buddies.");
 for (const pet of pets) {
     for (const stage of ["baby", "teen", "adult", "evolved", "full"]) {
         const moods = ["evolved", "full"].includes(stage) ? ["steady"] : ["steady", "sad"];

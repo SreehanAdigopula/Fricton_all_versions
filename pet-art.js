@@ -17,7 +17,6 @@ const palettes = {
     wolf: ["#dce4f1", "#9aaac0", "#f7f8ff"],
     bunny: ["#f9e2e8", "#efabc0", "#fff6f8"],
     turtle: ["#dff2c6", "#94b975", "#f4fadf"],
-    unicorn: ["#fff0f8", "#d8a8ee", "#ffdf96"],
     griffin: ["#f8d590", "#bd7b52", "#fff3d5"],
     panda: ["#fffcf0", "#494555", "#fff5d8"],
     capybara: ["#e6af79", "#ac734e", "#fff1d0"],
@@ -86,7 +85,6 @@ const advancedLooks = {
         mantle: "#247273",
         emblem: "M0 -6 L5 -3 V3 L0 6 L-5 3 V-3Z"
     },
-    unicorn: { evolved: ["#d3f3ff", "#9ea9ee", "#ffdf96"], full: ["#fff0fc", "#c386e8", "#ffdc79"], mantle: "#7154a6", emblem: "M0 -6 L5 0 L0 6 L-5 0Z" },
     griffin: { evolved: ["#e1edfc", "#829dd2", "#fff0b4"], full: ["#ffe5a0", "#c57852", "#fff3bd"], mantle: "#874b49", emblem: "M-5 4 L-4 -3 L0 0 L4 -3 L5 4Z" },
     panda: { evolved: ["#f0ffef", "#536e6a", "#fff4d0"], full: ["#fff8e8", "#535177", "#fff3bf"], mantle: "#4f637e", emblem: "M-2 6 L2 -6 M0 -2 Q-5 -6 -5 -2 Q-5 1 0 -2 M0 2 Q5 -1 6 1 Q5 5 0 2" },
     capybara: { evolved: ["#d4c0e9", "#8c749e", "#fff4da"], full: ["#f2ba88", "#ad6651", "#fff4cc"], mantle: "#946168", emblem: "M0 6 Q-5 3 -4 -1 Q-3 -4 0 -6 Q3 -4 4 -1 Q5 3 0 6Z" },
@@ -335,13 +333,7 @@ function newCompanion(pet, colors, stage, sad) {
     const feet = oval(58, 128, 13, 8, accent) + oval(100, 128, 13, 8, accent);
     let body = feet + oval(79, 110, 34, 23, base);
     let head;
-    if (pet === "unicorn") {
-        body = shape("M105 113 Q138 98 135 123 Q131 137 114 129Z", accent) + body;
-        head = shape("M47 77 Q35 50 59 38 Q81 21 104 39 Q127 42 119 73 L110 94Z", accent)
-            + shape("M51 69 L49 45 Q58 39 66 57 L91 54 Q101 39 108 48 L107 65 Q116 82 100 96 Q79 109 55 96 Q42 87 51 69Z", base)
-            + shape(baby ? "M72 52 L79 38 L86 52Z" : teen ? "M70 52 L79 29 L87 52Z" : "M69 52 L79 21 L88 52Z", pale)
-            + (baby ? "" : shape("M74 40 L85 46")) + eyes(63, 96, 77, sad, happy) + mouth(80, 86, sad, happy);
-    } else if (pet === "griffin") {
+    if (pet === "griffin") {
         const wing = shape(baby ? "M60 115 Q41 113 39 94 Q59 95 72 113Z"
             : teen ? "M59 110 Q28 105 21 75 Q49 77 62 98 L78 117Z"
                 : "M59 110 Q26 104 16 64 Q34 67 49 84 Q62 94 78 117Z", accent);
@@ -373,7 +365,229 @@ function newCompanion(pet, colors, stage, sad) {
         + outfit + paws + group(head, `translate(80 ${baby ? 108 : 101}) rotate(${teen ? 7 : 0}) scale(${stage.head}) translate(-80 -101)`);
 }
 
+function penguinPet(age, sad) {
+    const colors = ["#687287", "#4f6079", "#343d55", "#4a789a", "#485381"];
+    const coat = colors[age];
+    const tuft = age === 0 ? "M68 55 Q62 38 72 43 L80 52 Q87 38 93 44 L92 55Z"
+        : age === 1 ? "M61 57 L68 43 L80 51 L92 39 L97 57Z" : "";
+    return shape("M59 90 Q35 89 31 115 Q45 119 59 104 M101 90 Q125 89 129 115 Q115 119 101 104", coat)
+        + oval(63, 131, 14, 6, "#f4aa55") + oval(97, 131, 14, 6, "#f4aa55")
+        + oval(80, 105, age < 2 ? 26 : 30, 29, coat)
+        + oval(80, 108, age < 2 ? 18 : 21, 21, "#fff7e8")
+        + oval(80, 74, age === 0 ? 34 : 28, 28, coat)
+        + (tuft ? shape(tuft, coat) : "")
+        + shape("M55 74 Q61 54 80 66 Q99 54 105 74 Q107 94 80 97 Q53 94 55 74Z", "#fff7e8")
+        + eyes(67, 93, 76, sad) + shape("M73 83 Q80 79 87 83 L80 89Z", "#f4aa55")
+        + (age >= 2 ? shape("M59 94 Q80 105 101 94 L97 105 L84 108 L90 121 L80 123 L73 108 L62 104Z",
+            ["#d47d69", "#7bcfdf", "#edc76f"][age - 2]) : "");
+}
+
+function grootPet(age, sad) {
+    const bark = ["#c59669", "#b98458", "#a9744e", "#9d8454", "#a77348"][age];
+    const leaf = age >= 3 ? "#b9e089" : "#91ba6c";
+    const crown = [
+        "M54 63 L48 46 L61 50 L69 42 L80 50 L90 41 L101 48 L113 44 L107 65",
+        "M55 63 L48 39 L62 47 L69 32 L81 49 L94 34 L99 48 L114 38 L107 65",
+        "M53 61 L44 34 L60 43 L68 25 L80 44 L94 25 L101 47 L118 34 L107 62"
+    ][Math.min(age, 2)];
+    return (age === 0 ? shape("M56 114 H104 L98 137 H62Z M52 106 H108 V117 H52Z", "#d89a7b")
+        : shape("M70 92 L48 108 L40 101 L34 109 L47 120 L65 114 L62 134 H77 L80 119 L85 134 H100 L95 113 L113 119 L126 105 L120 98 L111 107 L92 91Z", bark))
+        + shape(crown + " Q120 91 98 102 Q80 110 62 102 Q42 93 54 63Z", bark)
+        + shape("M60 58 L65 68 M97 58 L94 63 M55 92 L65 96 M97 98 L105 93")
+        + eyes(66, 94, 80, sad) + mouth(80, 91, sad)
+        + shape("M82 48 Q78 31 94 30 Q100 45 82 48Z", leaf)
+        + (age >= 2 ? shape("M46 109 Q26 107 27 93 Q42 91 46 109Z M114 108 Q116 91 132 91 Q134 104 114 108Z", leaf) : "")
+        + (age === 4 ? shape("M53 48 Q33 47 34 29 Q52 29 53 48Z M101 43 Q103 20 125 21 Q119 39 101 43Z", leaf) : "");
+}
+
+function flowerPet(age, sad) {
+    const colors = ["#f49abf", "#ee92af", "#f4a864", "#bfa4ee", "#f7c658"];
+    const y = [78, 70, 63, 59, 56][age];
+    const count = [5, 6, 8, 8, 10][age];
+    const petals = Array.from({ length: count }, (_, index) => group(
+        oval(80, y - 23, age === 0 ? 12 : 10, 15, colors[age]),
+        `rotate(${index * 360 / count} 80 ${y})`
+    )).join("");
+    return shape(`M80 ${y + 15} Q72 103 80 122`)
+        + shape("M79 117 Q50 117 46 101 Q66 98 79 117Z M79 112 Q88 92 108 96 Q104 111 79 112Z", "#8ab978")
+        + shape("M57 116 H103 L97 137 H63Z M53 110 H107 V120 H53Z", age >= 3 ? "#91c8cf" : "#d59278")
+        + petals + oval(80, y, 20, 20, "#fff0aa") + eyes(72, 88, y, sad) + mouth(80, y + 7, sad);
+}
+
+function lizardPet(age, sad) {
+    const skin = ["#abce7c", "#8eb87c", "#79aa8b", "#7bc5b7", "#96ba66"][age];
+    const spots = ["#e3e9a3", "#e5ce84", "#daab6f", "#beefe0", "#f0ce7a"][age];
+    return shape("M89 114 Q135 130 135 104 Q134 93 123 98 Q136 80 145 99 Q155 133 99 134Z", skin)
+        + shape("M67 99 L42 111 L31 107 L28 117 L47 121 L72 113 M88 112 L111 123 L123 116 L129 124 L113 134 L85 127Z", skin)
+        + oval(80, 112, 31, 22, skin)
+        + (age >= 2 ? shape("M64 66 L67 46 L79 56 L90 40 L99 61 L112 52 L110 73Z", spots) : "")
+        + oval(71, 81, age === 0 ? 36 : 31, 27, skin)
+        + oval(55, 72, 9, 9, spots) + oval(86, 71, 9, 9, spots)
+        + eyes(55, 86, 72, sad) + shape(sad ? "M58 94 Q69 88 80 94" : "M55 88 Q69 98 83 87")
+        + dot(71, 110, 4, spots) + dot(85, 115, 5, spots) + dot(99, 108, 4, spots)
+        + (age === 1 ? shape("M91 97 Q104 102 109 114 L103 119 Q95 105 87 102Z", spots) : "");
+}
+
+function mousePet(age, sad) {
+    const fur = ["#c5b0bf", "#b3a5bc", "#a29ab8", "#a7bed8", "#bc9fa8"][age];
+    const earSize = age === 0 ? 21 : 17;
+    return shape("M97 126 Q137 137 137 112 Q136 103 129 105")
+        + oval(80, 111, age === 0 ? 23 : 29, 24, fur)
+        + oval(61, 131, 11, 6, "#eab0bc") + oval(96, 131, 11, 6, "#eab0bc")
+        + oval(53, 59, earSize, earSize, fur) + oval(107, 59, earSize, earSize, fur)
+        + dot(53, 59, earSize - 7, "#ecaebf") + dot(107, 59, earSize - 7, "#ecaebf")
+        + shape("M47 81 Q50 57 80 59 Q110 59 113 81 Q114 99 80 109 Q47 100 47 81Z", fur)
+        + eyes(64, 96, 83, sad) + oval(80, 94, 5, 4, "#ed9eb0")
+        + shape("M60 94 L37 89 M60 99 L38 102 M100 94 L123 89 M100 99 L122 102") + mouth(80, 100, sad)
+        + (age >= 2 ? shape("M60 117 L78 108 L98 116 L83 131 L60 128Z", "#f7d477") + dot(77, 119, 2.5, "#c88a50") : "")
+        + (age === 1 ? shape("M69 108 L80 112 L91 108 V120 L80 116 L69 120Z", "#e39ca9") : "");
+}
+
+function octopusPet(age, sad) {
+    const skin = ["#efa9b9", "#e9939c", "#db817f", "#a298dc", "#e68a71"][age];
+    const arm = "M59 84 Q45 88 38 101 Q29 115 22 107 Q14 102 15 113 Q18 130 37 127 Q48 125 55 114 Q43 133 52 137 Q64 143 73 118 Q66 138 76 139 Q80 140 80 127 L80 92Z";
+    const rearArm = shape("M54 80 Q36 75 30 92 Q25 99 17 94 Q12 92 12 99 Q16 109 30 106 Q39 103 53 93Z", skin);
+    return rearArm + group(rearArm, "translate(160 0) scale(-1 1)")
+        + shape(arm, skin) + group(shape(arm, skin), "translate(160 0) scale(-1 1)")
+        + oval(80, 76, age === 0 ? 34 : 38, age < 2 ? 30 : 36, skin)
+        + eyes(66, 94, 77, sad) + mouth(80, 88, sad)
+        + [32, 50, 59, 72, 88, 101, 110, 128].map((x, index) => dot(x, 117 + (index % 4) * 4, 2.6, "#ffdbcb")).join("")
+        + (age === 1 ? shape("M49 62 Q54 44 74 39 L69 57Z", "#ffe4b5") : "")
+        + (age >= 2 ? oval(61, 86, 6, 3, "#ffd1aa") + oval(99, 86, 6, 3, "#ffd1aa") : "")
+        + (age === 4 ? shape("M58 43 L54 29 L68 35 L80 22 L90 35 L106 29 L102 43Z", "#f9d178") : "");
+}
+
+function lokiPet(age, sad) {
+    const [green, gold, hair, skin] = ["#315744", "#d5ab62", "#322e36", "#f4c9a8"];
+    const tva = age === 2 || age === 3;
+    const god = age === 4;
+    const horns = age < 2 || god;
+    const faceY = age === 0 ? 79 : 73;
+    const roots = god ? `<g fill="none" stroke="#547a58" stroke-width="3">
+        <path d="M72 135 Q47 139 28 128 M84 134 Q115 141 135 125 M75 133 Q84 136 80 144"/>
+        <path d="M31 101 Q15 84 23 59 Q26 39 17 23 M25 76 Q9 66 8 52 M23 57 Q38 42 30 30
+            M129 101 Q145 84 137 59 Q134 39 143 23 M135 76 Q151 66 152 52 M137 57 Q122 42 130 30" stroke="#75ca91"/>
+    </g>` : "";
+    const cloak = !tva ? shape(god
+        ? "M64 91 Q53 92 46 113 L36 137 Q80 146 124 137 L114 113 Q107 92 96 91Z"
+        : "M60 95 Q51 105 45 134 Q80 141 115 134 Q109 106 100 95Z", green) : "";
+    const clothes = tva
+        ? shape("M66 93 L51 102 L45 121 L55 126 L61 114 L62 134 H76 L80 119 L84 134 H98 L99 114 L105 126 L115 121 L109 102 L94 93Z", age === 2 ? "#b69a7e" : "#a88b70")
+            + shape("M71 95 L80 106 L89 95 L84 112 L85 122 L80 127 L75 122 L76 112Z", "#93594a")
+            + shape("M88 105 H97 V111 H88Z", "#f1bd69")
+        : shape(god ? "M65 95 L56 113 L49 129 L68 137 L80 125 L92 137 L111 129 L104 113 L95 95Z"
+            : "M64 96 L55 108 L61 118 L62 134 H75 L80 120 L85 134 H98 L99 118 L105 108 L96 96Z", god ? "#2d4237" : "#263e38")
+            + shape("M65 100 L80 109 L95 100 M62 118 L80 123 L98 118")
+            + (god ? shape("M62 100 L66 94 L69 101 L65 106Z M98 100 L94 94 L91 101 L95 106Z", "#8b9c71")
+                + shape("M53 128 Q64 131 69 137 M107 128 Q96 131 91 137 M73 107 L80 114 L87 107") : "");
+    const hands = god ? shape("M61 105 L45 113 L35 99 L26 103 L39 124 L59 118 M99 105 L115 113 L125 99 L134 103 L121 124 L101 118", green)
+        + oval(31, 100, 6, 5, skin) + oval(129, 100, 6, 5, skin) : "";
+    const head = group(oval(80, 68, age === 0 ? 27 : 25, 28, hair)
+        + oval(80, 77, age === 0 ? 23 : 21, 22, skin)
+        + shape("M56 77 Q50 53 69 45 Q84 39 101 50 Q109 58 104 77 L96 63 Q82 64 72 54 Q66 70 56 77Z", hair)
+        + eyes(71, 89, 77, sad) + mouth(80, 87, sad), `translate(0 ${faceY - 73})`);
+    const helmet = horns ? shape(
+        god ? "M57 61 Q48 47 46 21 Q57 31 66 49 L80 57 L94 49 Q103 31 114 21 Q112 47 103 61 L99 72 L80 64 L61 72Z"
+            : age === 0 ? "M57 68 Q47 58 47 46 Q58 49 66 60 L80 64 L94 60 Q102 49 113 46 Q113 58 103 68 L100 77 L80 70 L60 77Z"
+                : "M55 61 Q40 49 46 25 Q51 42 65 53 L80 59 L95 53 Q109 42 114 25 Q120 49 105 61 L99 71 L80 65 L61 71Z",
+        god ? "#3b4c3d" : gold
+    ) : "";
+    const timeSlips = age === 3 ? `<path d="M34 110 Q21 84 39 59 M29 118 Q12 88 28 66 M123 58 Q141 85 128 104 M130 51 Q153 83 136 111"
+        fill="none" stroke="#69bd9e" stroke-width="3"/>` : "";
+    const bruises = sad ? oval(91, 82 + faceY - 73, 5, 3, "#b789ab")
+        + shape(`M65 ${85 + faceY - 73} l4 3 M94 ${90 + faceY - 73} l4 -2 M64 121 l6 3`) : "";
+    const expression = age === 1 && !sad ? shape("M66 75 L74 78 M94 75 L86 78") : "";
+    return roots + timeSlips + cloak + clothes + hands + head + helmet + expression + bruises;
+}
+
+function groguPet(age, sad) {
+    const skin = ["#a8bc82", "#a1b580", "#90ad76", "#a5c594", "#9ac380"][age];
+    const robe = ["#bf9d7c", "#b29070", "#ad8d6f", "#997a61", "#a37f60"][age];
+    const ear = "M53 66 Q37 58 19 58 Q21 76 47 85Z";
+    const inner = "M44 71 L28 64 Q32 74 46 78Z";
+    const pod = shape("M38 109 Q80 98 122 109 Q121 136 80 138 Q39 136 38 109Z", "#b7c5cf")
+        + shape("M39 111 Q80 121 121 111");
+    const tunic = shape("M60 94 Q50 107 48 129 Q80 142 112 129 Q110 106 100 94Z", robe)
+        + shape("M58 99 Q79 108 102 99 L97 110 Q80 118 63 110Z", "#eedcc4")
+        + shape("M75 115 L68 133 M86 115 L90 134");
+    return (age === 0 ? "" : tunic) + shape(ear, skin) + group(shape(ear, skin), "translate(160 0) scale(-1 1)")
+        + shape(inner, "#cba6a0") + group(shape(inner, "#cba6a0"), "translate(160 0) scale(-1 1)")
+        + oval(80, 75, 36, age < 2 ? 27 : 30, skin)
+        + shape("M72 60 Q80 56 88 60")
+        + (sad ? eyes(65, 95, 76, true) : oval(65, 76, 8, 8, ink) + oval(95, 76, 8, 8, ink)
+            + dot(63, 73, 2.3, "#fff6e7") + dot(93, 73, 2.3, "#fff6e7"))
+        + mouth(80, 88, sad) + (age === 0 ? pod : "")
+        + (age === 1 ? oval(80, 121, 9, 7, "#b4bbc4") : "")
+        + (age === 2 ? shape("M96 109 H107 L105 119 H97Z", "#8091a3") : "")
+        + (age >= 3 ? shape("M29 101 Q22 112 29 124 M132 101 Q140 112 132 124") + oval(80, 122, 7, 7, "#e6bb73") : "");
+}
+
+function horsePet(age, sad) {
+    const coat = ["#e6bb91", "#d4a078", "#bd885e", "#cc9f83", "#dfb788"][age];
+    const mane = ["#a57759", "#8b5e46", "#644a42", "#795976", "#875744"][age];
+    const legs = shape("M54 111 L50 134 H61 L69 116 M96 112 L100 134 H111 L109 108", coat);
+    return shape("M101 94 Q128 87 135 105 L141 118 Q128 123 117 108 L105 110Z", mane)
+        + group(legs, "translate(5 -4)") + legs
+        + oval(84, 102, age === 0 ? 27 : 35, 22, coat)
+        + shape("M67 99 L81 67 Q76 50 62 48 Q52 53 43 71 L29 81 Q23 93 36 101 Q48 105 61 94Z", coat)
+        + shape("M57 55 L49 35 Q63 38 67 49 L73 35 Q81 42 76 55Z", coat)
+        + shape(age === 0 ? "M50 61 Q60 46 75 51 Q77 59 69 68 Q63 59 50 61Z"
+            : "M48 62 Q59 44 75 51 Q86 57 88 78 L97 91 Q81 95 74 80 L70 63 Q60 60 48 62Z", mane)
+        + oval(37, 89, 10, 9, "#e9c8ac") + dot(33, 87, 2)
+        + (sad ? shape("M48 77 q4 -4 8 0") : dot(52, 75, 3.5))
+        + shape(sad ? "M30 96 q4 -5 9 -4" : "M30 94 q4 3 9 0")
+        + (age >= 2 ? shape("M76 84 Q92 81 101 89 L98 103 H79Z", age === 4 ? "#e5bd69" : "#91a8ae") : "")
+        + (age === 1 ? shape("M64 93 Q69 97 74 95 L73 104 Q66 105 62 101Z", "#e69886") : "");
+}
+
+function sharkPet(age, sad) {
+    const back = ["#9abdd6", "#84a9cb", "#6e94b9", "#79b7c6", "#7e99ce"][age];
+    const body = age === 0 ? "M111 76 Q96 56 70 57 Q37 57 27 80 Q20 101 46 111 Q84 127 111 97Z"
+        : "M119 82 Q93 55 63 58 Q35 57 20 77 Q11 95 36 109 Q79 127 119 94Z";
+    return shape("M103 85 Q126 68 143 63 Q138 84 130 90 Q141 95 144 111 Q122 109 106 96Z", back)
+        + shape(age === 0 ? "M67 64 Q71 50 79 45 L90 64Z" : "M67 64 Q71 44 87 34 Q91 50 109 71Z", back)
+        + shape(body, back) + shape("M21 88 Q45 99 69 98 Q91 99 113 91 Q96 117 67 118 Q32 115 21 95Z", "#f6f1e8")
+        + shape("M75 90 Q96 96 100 114 Q78 111 66 100Z", back)
+        + (sad ? shape("M42 81 q4 -4 8 0 M33 97 q7 -6 14 -1")
+            : dot(46, 79, 4) + shape("M30 92 Q41 100 55 91 M47 95 L44 91 L41 95", "#fff9e8"))
+        + (age >= 2 ? shape("M59 80 l2 6 M65 81 l2 6 M71 82 l2 6") : "")
+        + (age >= 3 ? oval(24, 61, 4, 4, "#c3e8eb") + oval(13, 47, 6, 6, "#c3e8eb") : "");
+}
+
+function rexPet(age, sad) {
+    const hide = ["#adca78", "#88b373", "#719960", "#7ca99d", "#9ba268"][age];
+    const belly = ["#f5df9f", "#eaca86", "#e2bd77", "#bde1bf", "#f2d183"][age];
+    const head = age === 0 ? "M47 73 Q47 49 72 46 Q105 40 119 62 Q126 78 109 88 L92 95 Q63 100 47 73Z"
+        : "M48 72 Q49 48 71 44 Q87 39 116 47 Q130 52 128 73 L113 88 Q84 94 56 88Z";
+    return shape("M64 108 Q42 113 18 95 Q27 120 61 128Z", hide)
+        + oval(77, 105, age === 0 ? 25 : 30, 28, hide)
+        + oval(86, 111, 15, 19, belly)
+        + shape("M67 108 Q50 115 54 131 Q57 138 77 135 L76 127 L69 123 L79 116Z", hide)
+        + shape("M91 96 L108 102 L115 98 L117 107 L109 112 L94 107Z", hide)
+        + shape(head, hide)
+        + (sad ? shape("M77 63 q5 -5 10 0 M95 80 q8 -6 17 -1")
+            : dot(84, 62, 4) + shape("M91 74 Q107 80 124 69 L114 80 L108 77 L104 83 L99 79 L95 81Z", "#fff7e5"))
+        + (age === 1 ? shape("M46 111 L34 102 M53 114 L45 106") : "")
+        + (age >= 2 ? shape("M59 55 L64 61 M67 48 L69 55 M54 99 L59 105", belly) : "")
+        + (age === 4 ? shape("M64 48 L60 30 L73 37 L82 23 L90 37 L105 31 L102 48Z", "#edb959") : "");
+}
+
+const extraPets = {
+    penguin: penguinPet,
+    groot: grootPet,
+    flower: flowerPet,
+    loki: lokiPet,
+    lizard: lizardPet,
+    mouse: mousePet,
+    octopus: octopusPet,
+    grogu: groguPet,
+    horse: horsePet,
+    shark: sharkPet,
+    trex: rexPet
+};
+
 function drawPet(pet, stage, sad) {
+    if (Object.hasOwn(extraPets, pet)) return extraPets[pet](Object.values(stages).indexOf(stage), sad);
     const colors = stage === stages.full ? advancedLooks[pet].full
         : stage === stages.evolved ? advancedLooks[pet].evolved : palettes[pet];
     if (Object.hasOwn(mammalEars, pet)) return mammal(pet, colors, stage, sad);
@@ -384,7 +598,7 @@ function drawPet(pet, stage, sad) {
 }
 
 export function petSketch(pet, age, mood) {
-    const species = Object.hasOwn(palettes, pet) ? pet : "dragon";
+    const species = Object.hasOwn(palettes, pet) || Object.hasOwn(extraPets, pet) ? pet : "dragon";
     const stage = Object.hasOwn(stages, age) ? stages[age] : stages.baby;
     const sad = mood === "sad" && stage !== stages.evolved && stage !== stages.full;
     const art = drawPet(species, stage, sad);

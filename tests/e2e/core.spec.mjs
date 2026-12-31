@@ -397,11 +397,30 @@ test.describe("Friction core focus workflow", () => {
             await expect(page.locator(".pet-sketch img.pet-art")).toBeVisible();
             await expect.poll(() => page.locator(".pet-sketch img.pet-art").evaluate(image => image.naturalWidth)).toBe(320);
             await expect(page.locator(".pet-portrait")).toHaveAttribute("data-mood", "sad");
+            await expect(page.locator(".pet-portrait")).toHaveAttribute("data-pet", pet);
+            if (pet === "loki") {
+                await expect(page.locator(".level-card strong")).toHaveText([
+                    "Baby Loki", "Evil Loki", "Good Loki (TVA)", "Time-Slip Master Loki",
+                    "God of Stories Loki", "Stressed Baby Loki"
+                ]);
+            }
             await page.getByRole("button", { name: "Settings", exact: true }).click();
         }
     });
 
-    test("all 120 pet illustrations decode", async ({ appPage: { page } }) => {
+    for (const retiredPet of ["unicorn", "cow"]) {
+        test(`a saved ${retiredPet} switches to Horsy and keeps its level`, async ({ appPage: { page } }) => {
+            await openFresh(page, { petLevel: 3, settings: { petAppearance: retiredPet } });
+            await page.getByRole("button", { name: "Pet", exact: true }).click();
+            await expect(page.locator(".pet-portrait")).toHaveAttribute("data-pet", "horse");
+            await expect(page.locator("#petLevelDisplay")).toContainText("Level 3");
+            await page.getByRole("button", { name: "Settings", exact: true }).click();
+            await expect(page.locator("#petAppearanceSelect")).toHaveValue("horse");
+            await expect(page.locator(`#petAppearanceSelect option[value="${retiredPet}"]`)).toHaveCount(0);
+        });
+    }
+
+    test("all 200 pet illustrations decode", async ({ appPage: { page } }) => {
         await openFresh(page);
         const definitions = await page.evaluate(async () => {
             const { petArtwork } = await import("/pet-art.js");
@@ -423,7 +442,7 @@ test.describe("Friction core focus workflow", () => {
                 return { url, width: image.naturalWidth, height: image.naturalHeight };
             }));
         });
-        expect(definitions).toHaveLength(120);
+        expect(definitions).toHaveLength(200);
         expect(new Set(definitions.map(image => image.url)).size).toBe(definitions.length);
         expect(definitions.every(({ width, height }) => width === 320 && height === 320)).toBe(true);
     });

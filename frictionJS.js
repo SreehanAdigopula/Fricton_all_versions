@@ -1,4 +1,4 @@
-import { petArtwork, petStage, PET_EVOLUTION_GOALS, PET_STRESS_DISTRACTIONS, PET_STRESS_FAILURES } from "./pet-art.js?v=growth-shapes";
+import { petArtwork, petStage, PET_EVOLUTION_GOALS, PET_STRESS_DISTRACTIONS, PET_STRESS_FAILURES } from "./pet-art.js?v=pet-lineup";
 import { curatedYouTubePlayback, parseStudyLink } from "./study-media.js";
 import { createFocusMini } from "./focus-mini.js";
 import { TOOL_LABELS, localDay, validDay, readDailyStreak, streakForToday, completeStreakDay, studyRecap, readSharedStart, replaceBackupRecords } from "./focus-progress.js";
@@ -59,11 +59,41 @@ const CONFIG = {
         wolf: { emoji: "Wolf", summary: "Disciplined, alert, and great at streaks." },
         bunny: { emoji: "Bunny", summary: "Soft energy with surprisingly strong consistency." },
         turtle: { emoji: "Turtle", summary: "Slow, steady, and made for deep work." },
-        unicorn: { emoji: "Unicorn", summary: "Finds a little magic in ordinary practice." },
         griffin: { emoji: "Griffin", summary: "Keeps watch while you work through a challenge." },
         panda: { emoji: "Panda", summary: "Takes work one bite at a time." },
         capybara: { emoji: "Capybara", summary: "A calm companion for a busy day." },
-        axolotl: { emoji: "Axolotl", summary: "A curious study buddy with feathery gills." }
+        axolotl: { emoji: "Axolotl", summary: "A curious study buddy with feathery gills." },
+        penguin: { emoji: "Penguin", summary: "Waddles through one focus block at a time." },
+        groot: { emoji: "Groot", summary: "A twig-sized buddy with room to grow." },
+        flower: { emoji: "Marigold", summary: "A little potted flower that blooms as you work." },
+        loki: {
+            emoji: "Loki",
+            summary: "From tiny trickster to the keeper of timelines.",
+            stageTitles: {
+                baby: "Baby Loki",
+                teen: "Evil Loki",
+                adult: "Good Loki (TVA)",
+                evolved: "Time-Slip Master Loki",
+                full: "God of Stories Loki"
+            }
+        },
+        lizard: { emoji: "Lizard", summary: "A quick little gecko that likes a warm desk." },
+        mouse: { emoji: "Mouse", summary: "Makes big tasks feel like small bites." },
+        octopus: { emoji: "Octopus", summary: "Keeps all eight arms busy while you focus." },
+        grogu: {
+            emoji: "Baby Yoda",
+            summary: "A tiny Force-sensitive focus buddy.",
+            stageTitles: {
+                baby: "Baby Yoda",
+                teen: "Curious Grogu",
+                adult: "Padawan Grogu",
+                evolved: "Force-Sensitive Grogu",
+                full: "Full Potential Grogu"
+            }
+        },
+        horse: { emoji: "Horsy", summary: "Finds a steady rhythm for longer work blocks." },
+        shark: { emoji: "Sharky", summary: "Keeps swimming through one task at a time." },
+        trex: { emoji: "T. Rex", summary: "Makes big tasks feel small." }
     }
 };
 
@@ -1105,7 +1135,7 @@ function sanitizeSettings(savedSettings = {}) {
         askSystemForTasks: savedSettings.askSystemForTasks !== false,
         petAppearance: Object.hasOwn(CONFIG.petAppearances, savedSettings.petAppearance)
             ? savedSettings.petAppearance
-            : "dragon"
+            : savedSettings.petAppearance === "unicorn" || savedSettings.petAppearance === "cow" ? "horse" : "dragon"
     };
 }
 
@@ -2422,7 +2452,7 @@ function renderPet() {
     elements.petAvatar.dataset.pet = state.settings.petAppearance;
     elements.petInfo.textContent = String(state.petLevel);
     const petMoodLabel = petMood.isSad ? `${petMood.label} ` : "";
-    elements.petLevelDisplay.textContent = `${petMoodLabel}${petAppearance.emoji} ${currentStage.label} Level ${state.petLevel}`;
+    elements.petLevelDisplay.textContent = `${petMoodLabel}${currentStage.displayName} Level ${state.petLevel}`;
     renderPetGrowth(currentStage.key);
     elements.petSummary.textContent = petMood.isSad
         ? "Keep a clean completion to return your pet to its normal form."
@@ -2486,7 +2516,6 @@ function getPetGrowthProgress(stage) {
 
 function renderHomeHighlights() {
     const descriptor = getCurrentEnvironmentDescriptor();
-    const petAppearance = getPetAppearance();
     const stage = getPetStageFromLevel(state.petLevel);
     const petMood = getPetMood();
     const cleanWins = Math.max(state.successStreak, 0);
@@ -2494,7 +2523,7 @@ function renderHomeHighlights() {
 
     elements.homeEnvironmentSummary.textContent = descriptor.trackLabel;
     elements.homeEnvironmentDetail.textContent = environmentDetail;
-    elements.homePetSummary.textContent = `${petAppearance.emoji} ${stage.label} · Lv ${state.petLevel}${petMood.isSad ? " · stressed" : ""}`;
+    elements.homePetSummary.textContent = `${stage.displayName} · Lv ${state.petLevel}${petMood.isSad ? " · stressed" : ""}`;
     elements.homePetDetail.textContent = petMood.isSad
         ? "Keep a clean completion to help your pet recover."
         : getPetGrowthProgress(stage.key);
@@ -3168,7 +3197,14 @@ function getPetPenaltyNote() {
 
 function getPetStageFromLevel(levelNumber) {
     const key = petStage(levelNumber);
-    return { key, label: key === "full" ? "Full Potential" : key[0].toUpperCase() + key.slice(1) };
+    const appearance = getPetAppearance();
+    const label = key === "full" ? "Full Potential" : key[0].toUpperCase() + key.slice(1);
+    const customTitle = appearance.stageTitles?.[key];
+    return {
+        key,
+        displayName: customTitle ?? `${appearance.emoji} ${label}`,
+        title: customTitle ?? `${label} ${appearance.emoji}`
+    };
 }
 
 function renderPetLevelCards() {
@@ -3187,7 +3223,7 @@ function renderPetLevelCards() {
                 <div class="level-sketch" data-pet="${state.settings.petAppearance}">${petArtwork(state.settings.petAppearance, entry.key)}</div>
                 <div>
                     <span class="mini-label">${entry.label}</span>
-                    <strong>${entry.title}</strong>
+                    <strong>${petAppearance.stageTitles?.[entry.key] ?? entry.title}</strong>
                 </div>
             </div>
             <p>${entry.body}</p>
@@ -3200,7 +3236,7 @@ function renderPetLevelCards() {
                 <div class="level-sketch" data-pet="${state.settings.petAppearance}">${petArtwork(state.settings.petAppearance, currentStage.key, "sad")}</div>
                 <div>
                     <span class="mini-label">${petMood.isSad ? "Stress Form Active" : "Stress Form"}</span>
-                    <strong>Stressed ${currentStage.label} ${petAppearance.emoji}</strong>
+                    <strong>Stressed ${currentStage.title}</strong>
                 </div>
             </div>
             <p>Keep a clean completion to return to the normal form at this level.</p>
